@@ -34,6 +34,22 @@ func (q *Queries) ConsumeOneTimeToken(ctx context.Context, arg ConsumeOneTimeTok
 	return user_id, err
 }
 
+const createSession = `-- name: CreateSession :exec
+INSERT INTO sessions (id, user_id, created_at)
+VALUES ($1, $2, $3)
+`
+
+type CreateSessionParams struct {
+	ID        pgtype.UUID
+	UserID    pgtype.UUID
+	CreatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
+	_, err := q.db.Exec(ctx, createSession, arg.ID, arg.UserID, arg.CreatedAt)
+	return err
+}
+
 const createUser = `-- name: CreateUser :exec
 INSERT INTO users (id, email, username, password_hash, email_verified_at, status, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -98,6 +114,27 @@ func (q *Queries) FindUserByEmail(ctx context.Context, email string) (User, erro
 	return i, err
 }
 
+const findUserByID = `-- name: FindUserByID :one
+SELECT id, email, username, password_hash, email_verified_at, status, created_at
+FROM users
+WHERE id = $1
+`
+
+func (q *Queries) FindUserByID(ctx context.Context, id pgtype.UUID) (User, error) {
+	row := q.db.QueryRow(ctx, findUserByID, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Username,
+		&i.PasswordHash,
+		&i.EmailVerifiedAt,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const insertOneTimeToken = `-- name: InsertOneTimeToken :exec
 INSERT INTO one_time_tokens (token_hash, user_id, purpose, expires_at)
 VALUES ($1, $2, $3, $4)
@@ -115,6 +152,28 @@ func (q *Queries) InsertOneTimeToken(ctx context.Context, arg InsertOneTimeToken
 		arg.TokenHash,
 		arg.UserID,
 		arg.Purpose,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
+const insertRefreshToken = `-- name: InsertRefreshToken :exec
+INSERT INTO refresh_tokens (token_hash, session_id, issued_at, expires_at)
+VALUES ($1, $2, $3, $4)
+`
+
+type InsertRefreshTokenParams struct {
+	TokenHash []byte
+	SessionID pgtype.UUID
+	IssuedAt  pgtype.Timestamptz
+	ExpiresAt pgtype.Timestamptz
+}
+
+func (q *Queries) InsertRefreshToken(ctx context.Context, arg InsertRefreshTokenParams) error {
+	_, err := q.db.Exec(ctx, insertRefreshToken,
+		arg.TokenHash,
+		arg.SessionID,
+		arg.IssuedAt,
 		arg.ExpiresAt,
 	)
 	return err

@@ -4,7 +4,7 @@ Run everything through the `Makefile` (`make help` lists the targets):
 
 | Command | What it does |
 | --- | --- |
-| `make run DATABASE_URL=postgres://...` | Run the server. Applies pending migrations at startup. `HTTP_ADDR` defaults to `:8080`. |
+| `make run DATABASE_URL=postgres://... JWT_SECRET=...` | Run the server. Applies pending migrations at startup. `JWT_SECRET` signs access tokens and must be at least 32 bytes. `HTTP_ADDR` defaults to `:8080`. |
 | `make build` | Build `bin/server`. |
 | `make generate` | Regenerate sqlc code (`internal/identity/adapters/pg/sqlcgen`) after editing migrations or `queries.sql`. Never hand-edit `sqlcgen/`. |
 | `make test` | Run every test (arch + e2e). |

@@ -16,6 +16,22 @@ type OneTimeToken struct {
 	UsedAt    pgtype.Timestamptz
 }
 
+type RefreshToken struct {
+	TokenHash []byte
+	SessionID pgtype.UUID
+	IssuedAt  pgtype.Timestamptz
+	ExpiresAt pgtype.Timestamptz
+	UsedAt    pgtype.Timestamptz
+}
+
+type Session struct {
+	ID           pgtype.UUID
+	UserID       pgtype.UUID
+	CreatedAt    pgtype.Timestamptz
+	RevokedAt    pgtype.Timestamptz
+	RevokeReason pgtype.Text
+}
+
 type User struct {
 	ID              pgtype.UUID
 	Email           string

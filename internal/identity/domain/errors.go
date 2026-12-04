@@ -15,6 +15,11 @@ var (
 	ErrEmailTaken       = errors.New("email is taken")
 	// ErrInvalidToken covers a one-time token that does not exist, expired or was already used.
 	ErrInvalidToken = errors.New("invalid token")
+	// ErrInvalidCredentials covers an unknown email, a wrong password and an
+	// unverified email alike, so a login cannot tell them apart (ADR-0005).
+	ErrInvalidCredentials = errors.New("invalid credentials")
+	// ErrUnauthenticated covers a missing, malformed or expired access token.
+	ErrUnauthenticated = errors.New("unauthenticated")
 )
 
 // FieldErrors reports why each input field was rejected, keyed by field name.

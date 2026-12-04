@@ -5,6 +5,7 @@ package http
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -17,6 +18,10 @@ var (
 	errUsernameTaken    = &httpx.Error{Status: http.StatusConflict, Code: "username_taken", Message: "username is already taken"}
 	errUsernameReserved = &httpx.Error{Status: http.StatusBadRequest, Code: "username_reserved", Message: "username is reserved"}
 	errInvalidToken     = &httpx.Error{Status: http.StatusBadRequest, Code: "invalid_token", Message: "token is invalid, expired or already used"}
+	// One error for an unknown email, a wrong password and an unverified
+	// email, so a login cannot be used to enumerate emails (ADR-0005).
+	errInvalidCredentials = &httpx.Error{Status: http.StatusUnauthorized, Code: "invalid_credentials", Message: "email or password is incorrect"}
+	errUnauthorized       = &httpx.Error{Status: http.StatusUnauthorized, Code: "unauthorized", Message: "a valid bearer access token is required"}
 )
 
 // accepted is the body of every 202, identical whether or not an email
@@ -32,6 +37,10 @@ func Register(r gin.IRouter, svc *app.Service) {
 	auth.POST("/register", h.register)
 	auth.POST("/verify-email", h.verifyEmail)
 	auth.POST("/resend-verification", h.resendVerification)
+	auth.POST("/login", h.login)
+
+	authed := r.Group("", h.requireBearer)
+	authed.GET("/me", h.me)
 }
 
 func (h handlers) register(c *gin.Context) {
@@ -79,6 +88,61 @@ func (h handlers) resendVerification(c *gin.Context) {
 	c.JSON(http.StatusAccepted, accepted)
 }
 
+func (h handlers) login(c *gin.Context) {
+	var body struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if !bind(c, &body) {
+		return
+	}
+	t, err := h.svc.Login(c.Request.Context(), body.Email, body.Password)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"access_token":  t.AccessToken,
+		"refresh_token": t.RefreshToken,
+		"token_type":    "Bearer",
+		"expires_in":    int(t.ExpiresIn.Seconds()),
+		"session_id":    t.SessionID.String(),
+	})
+}
+
+func (h handlers) me(c *gin.Context) {
+	u, err := h.svc.GetMe(c.Request.Context(), principal(c))
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"id": u.ID.String(), "username": u.Username.String(), "email": u.Email.String()})
+}
+
+const principalKey = "identity.principal"
+
+// requireBearer authenticates the request's access token and makes its
+// Usuario and Sesión available to later handlers through principal.
+func (h handlers) requireBearer(c *gin.Context) {
+	scheme, token, ok := strings.Cut(c.GetHeader("Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" {
+		httpx.WriteError(c, errUnauthorized)
+		return
+	}
+	p, err := h.svc.Authenticate(token)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.Set(principalKey, p)
+	c.Next()
+}
+
+// principal is who the request acts for. Only valid behind requireBearer.
+func principal(c *gin.Context) app.Principal {
+	return c.MustGet(principalKey).(app.Principal)
+}
+
 // bind decodes the JSON body into dst, answering validation_error if it is malformed.
 func bind(c *gin.Context, dst any) bool {
 	if err := c.ShouldBindJSON(dst); err != nil {
@@ -99,6 +163,10 @@ func writeError(c *gin.Context, err error) {
 		httpx.WriteError(c, errUsernameReserved)
 	case errors.Is(err, domain.ErrInvalidToken):
 		httpx.WriteError(c, errInvalidToken)
+	case errors.Is(err, domain.ErrInvalidCredentials):
+		httpx.WriteError(c, errInvalidCredentials)
+	case errors.Is(err, domain.ErrUnauthenticated):
+		httpx.WriteError(c, errUnauthorized)
 	default:
 		httpx.WriteError(c, err)
 	}

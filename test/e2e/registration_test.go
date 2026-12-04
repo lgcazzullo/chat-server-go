@@ -12,7 +12,7 @@ func TestRegisterAcceptsAndMailsAVerificationToken(t *testing.T) {
 	t.Parallel()
 	d := driver.New(t)
 
-	res := d.Register("ana@example.com", "ana", "correct horse")
+	res := d.API.Register("ana@example.com", "ana", "correct horse")
 
 	res.ExpectStatus(http.StatusAccepted)
 	if tokens := d.VerificationTokens("ana@example.com"); len(tokens) != 1 {
@@ -23,9 +23,9 @@ func TestRegisterAcceptsAndMailsAVerificationToken(t *testing.T) {
 func TestRegisterWithAnExistingEmailIsIndistinguishableAndWarnsTheOwner(t *testing.T) {
 	t.Parallel()
 	d := driver.New(t)
-	first := d.Register("ana@example.com", "ana", "correct horse")
+	first := d.API.Register("ana@example.com", "ana", "correct horse")
 
-	again := d.Register("ana@example.com", "ana_two", "another password")
+	again := d.API.Register("ana@example.com", "ana_two", "another password")
 
 	again.ExpectSameAs(first)
 	if !d.ReceivedRegistrationNotice("ana@example.com") {
@@ -35,15 +35,15 @@ func TestRegisterWithAnExistingEmailIsIndistinguishableAndWarnsTheOwner(t *testi
 		t.Fatalf("verification mails = %d, want 1 (no second Usuario)", n)
 	}
 	// No second Usuario was created, so its username is still free.
-	d.Register("other@example.com", "ana_two", "correct horse").ExpectStatus(http.StatusAccepted)
+	d.Register("other@example.com", "ana_two", "correct horse")
 }
 
 func TestEmailIsCaseInsensitive(t *testing.T) {
 	t.Parallel()
 	d := driver.New(t)
-	d.Register("Ana@X.com", "ana", "correct horse").ExpectStatus(http.StatusAccepted)
+	d.Register("Ana@X.com", "ana", "correct horse")
 
-	d.Register("ana@x.com", "ana_two", "correct horse").ExpectStatus(http.StatusAccepted)
+	d.Register("ana@x.com", "ana_two", "correct horse")
 
 	if !d.ReceivedRegistrationNotice("ana@x.com") {
 		t.Fatal("second registration was not treated as the same email")
@@ -58,7 +58,7 @@ func TestRegisterRejectsMalformedUsernames(t *testing.T) {
 	d := driver.New(t)
 	for _, username := range []string{"ab", "abcdefghijklmnopqrstu", "ana-maria", "ana maria", " ana ", "añá", ""} {
 		t.Run(username, func(t *testing.T) {
-			res := d.Register("ana@example.com", username, "correct horse")
+			res := d.API.Register("ana@example.com", username, "correct horse")
 
 			res.ExpectStatus(http.StatusBadRequest)
 			res.ExpectErrorCode("validation_error")
@@ -71,7 +71,7 @@ func TestRegisterRejectsReservedUsernames(t *testing.T) {
 	t.Parallel()
 	d := driver.New(t)
 
-	res := d.Register("ana@example.com", "Admin", "correct horse")
+	res := d.API.Register("ana@example.com", "Admin", "correct horse")
 
 	res.ExpectStatus(http.StatusBadRequest)
 	res.ExpectErrorCode("username_reserved")
@@ -80,9 +80,9 @@ func TestRegisterRejectsReservedUsernames(t *testing.T) {
 func TestUsernameIsStoredLowerCaseAndTakenCaseInsensitively(t *testing.T) {
 	t.Parallel()
 	d := driver.New(t)
-	d.Register("ana@example.com", "Ana_1", "correct horse").ExpectStatus(http.StatusAccepted)
+	d.Register("ana@example.com", "Ana_1", "correct horse")
 
-	res := d.Register("other@example.com", "ana_1", "correct horse")
+	res := d.API.Register("other@example.com", "ana_1", "correct horse")
 
 	res.ExpectStatus(http.StatusConflict)
 	res.ExpectErrorCode("username_taken")
@@ -91,9 +91,9 @@ func TestUsernameIsStoredLowerCaseAndTakenCaseInsensitively(t *testing.T) {
 func TestUsernameTakenIsReportedEvenWithAnExistingEmail(t *testing.T) {
 	t.Parallel()
 	d := driver.New(t)
-	d.Register("ana@example.com", "ana", "correct horse").ExpectStatus(http.StatusAccepted)
+	d.Register("ana@example.com", "ana", "correct horse")
 
-	res := d.Register("ana@example.com", "ANA", "correct horse")
+	res := d.API.Register("ana@example.com", "ANA", "correct horse")
 
 	res.ExpectStatus(http.StatusConflict)
 	res.ExpectErrorCode("username_taken")
@@ -107,7 +107,7 @@ func TestRegisterRejectsPasswordsOutsideThePolicy(t *testing.T) {
 		"129 chars": strings.Repeat("x", 129),
 	} {
 		t.Run(name, func(t *testing.T) {
-			res := d.Register("ana@example.com", "ana", password)
+			res := d.API.Register("ana@example.com", "ana", password)
 
 			res.ExpectStatus(http.StatusBadRequest)
 			res.ExpectErrorCode("validation_error")
@@ -115,15 +115,15 @@ func TestRegisterRejectsPasswordsOutsideThePolicy(t *testing.T) {
 		})
 	}
 	// The boundaries themselves are accepted.
-	d.Register("eight@example.com", "eight", "12345678").ExpectStatus(http.StatusAccepted)
-	d.Register("max@example.com", "max_len", strings.Repeat("x", 128)).ExpectStatus(http.StatusAccepted)
+	d.Register("eight@example.com", "eight", "12345678")
+	d.Register("max@example.com", "max_len", strings.Repeat("x", 128))
 }
 
 func TestRegisterRejectsMalformedEmails(t *testing.T) {
 	t.Parallel()
 	d := driver.New(t)
 
-	res := d.Register("not-an-email", "ana", "correct horse")
+	res := d.API.Register("not-an-email", "ana", "correct horse")
 
 	res.ExpectStatus(http.StatusBadRequest)
 	res.ExpectErrorCode("validation_error")
@@ -145,10 +145,10 @@ func TestRegisterSucceedsEvenIfTheVerificationMailFails(t *testing.T) {
 	d := driver.New(t)
 	d.H.Mailer.SetFailing(true)
 
-	d.Register("ana@example.com", "ana", "correct horse").ExpectStatus(http.StatusAccepted)
+	d.Register("ana@example.com", "ana", "correct horse")
 
 	// The Usuario exists, so once mail works again a resend reaches it.
 	d.H.Mailer.SetFailing(false)
-	d.ResendVerification("ana@example.com").ExpectStatus(http.StatusAccepted)
-	d.VerifyFromMail("ana@example.com").ExpectStatus(http.StatusNoContent)
+	d.ResendVerification("ana@example.com")
+	d.VerifyFromMail("ana@example.com")
 }

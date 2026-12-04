@@ -11,9 +11,10 @@ help: ## List the available targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
 .PHONY: run
-run: ## Run the server (needs DATABASE_URL; HTTP_ADDR defaults to :8080)
+run: ## Run the server (needs DATABASE_URL and JWT_SECRET; HTTP_ADDR defaults to :8080)
 	@test -n "$(DATABASE_URL)" || { echo "DATABASE_URL is required, e.g. make run DATABASE_URL=postgres://..."; exit 1; }
-	DATABASE_URL="$(DATABASE_URL)" go run ./cmd/server
+	@test -n "$(JWT_SECRET)" || { echo "JWT_SECRET is required (at least 32 bytes), e.g. from: openssl rand -hex 32"; exit 1; }
+	DATABASE_URL="$(DATABASE_URL)" JWT_SECRET="$(JWT_SECRET)" go run ./cmd/server
 
 .PHONY: build
 build: ## Build the server binary into bin/server

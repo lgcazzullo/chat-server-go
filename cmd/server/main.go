@@ -1,7 +1,8 @@
 // Command server runs the chat HTTP server.
 //
-// Configuration comes from the environment: DATABASE_URL (required) and
-// HTTP_ADDR (default ":8080"). Pending migrations are applied at startup.
+// Configuration comes from the environment: DATABASE_URL (required),
+// JWT_SECRET (required, at least 32 bytes) and HTTP_ADDR (default ":8080").
+// Pending migrations are applied at startup.
 package main
 
 import (
@@ -43,9 +44,13 @@ func run() error {
 	}
 	defer pool.Close()
 
+	handler, err := bootstrap.New(pool, bootstrap.Secrets{JWTSecret: cfg.JWTSecret}, bootstrap.Options{})
+	if err != nil {
+		return err
+	}
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           bootstrap.New(pool, bootstrap.Options{}),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

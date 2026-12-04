@@ -19,3 +19,10 @@ type UserID uuid.UUID
 func NewUserID(g IDGenerator) UserID { return UserID(g.NewID()) }
 
 func (id UserID) String() string { return uuid.UUID(id).String() }
+
+// SessionID identifies a Sesión: one device's authenticated access.
+type SessionID uuid.UUID
+
+func NewSessionID(g IDGenerator) SessionID { return SessionID(g.NewID()) }
+
+func (id SessionID) String() string { return uuid.UUID(id).String() }
