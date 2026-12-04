@@ -1,3 +1,19 @@
+## Commands
+
+Run everything through the `Makefile` (`make help` lists the targets):
+
+| Command | What it does |
+| --- | --- |
+| `make run DATABASE_URL=postgres://...` | Run the server. Applies pending migrations at startup. `HTTP_ADDR` defaults to `:8080`. |
+| `make build` | Build `bin/server`. |
+| `make generate` | Regenerate sqlc code (`internal/identity/adapters/pg/sqlcgen`) after editing migrations or `queries.sql`. Never hand-edit `sqlcgen/`. |
+| `make test` | Run every test (arch + e2e). |
+| `make test-arch` | Architecture rule tests only (fast, no database). |
+| `make test-e2e` | E2E suite. Starts Postgres with testcontainers (needs Docker), or uses `E2E_DATABASE_URL` if set, e.g. `make test-e2e E2E_DATABASE_URL='postgres:///postgres?host=/var/run/postgresql'`. |
+| `make fmt` / `make vet` / `make tidy` | gofmt, go vet, go mod tidy. |
+| `make check` | Fail on unformatted code, then vet and run every test. Run before committing. |
+| `make clean` | Remove `bin/`. |
+
 ## Agent skills
 
 ### Issue tracker

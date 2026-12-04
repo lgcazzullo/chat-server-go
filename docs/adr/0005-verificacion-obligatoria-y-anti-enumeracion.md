@@ -4,7 +4,8 @@ Sólo se emite una Sesión si el Email de acceso está verificado. Así evitamos
 
 Ningún endpoint revela si un email está registrado:
 
-- `register`, `resend-verification` y `forgot-password` siempre responden **202**. Si el email ya existe, se avisa por mail a su dueño.
+- `register`, `resend-verification` y `forgot-password` responden **202** ante todo pedido bien formado, exista o no el email. Si el email ya existe, se avisa por mail a su dueño.
+- Un pedido mal formado (por ejemplo, algo que no es un email) responde **400 `validation_error`**. No revela nada, porque cualquiera puede ver que el formato es inválido, y le avisa al cliente que tiene que corregirlo.
 - Un login con email no verificado devuelve el **mismo error** que credenciales inválidas.
 
 Los tokens de verificación (24 h) y de recuperación (1 h) son de un solo uso y se guardan hasheados. Los mails salen por el puerto `Mailer`; en los e2e, un fake captura los tokens.

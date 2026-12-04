@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -23,14 +24,45 @@ type Response struct {
 // typed driver actions; raw access is for contract tests.
 func (h *H) Get(path string) *Response {
 	h.t.Helper()
-	res, err := client.Get(h.baseURL + path)
+	req, err := http.NewRequest(http.MethodGet, h.baseURL+path, nil)
 	if err != nil {
 		h.t.Fatalf("GET %s: %v", path, err)
+	}
+	return h.do(req)
+}
+
+// Post issues a raw POST with body encoded as JSON.
+func (h *H) Post(path string, body any) *Response {
+	h.t.Helper()
+	payload, err := json.Marshal(body)
+	if err != nil {
+		h.t.Fatalf("POST %s: encode body: %v", path, err)
+	}
+	return h.PostRaw(path, payload)
+}
+
+// PostRaw issues a POST with body sent verbatim as JSON, for contract tests
+// that need malformed payloads.
+func (h *H) PostRaw(path string, body []byte) *Response {
+	h.t.Helper()
+	req, err := http.NewRequest(http.MethodPost, h.baseURL+path, bytes.NewReader(body))
+	if err != nil {
+		h.t.Fatalf("POST %s: %v", path, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return h.do(req)
+}
+
+func (h *H) do(req *http.Request) *Response {
+	h.t.Helper()
+	res, err := client.Do(req)
+	if err != nil {
+		h.t.Fatalf("%s %s: %v", req.Method, req.URL.Path, err)
 	}
 	defer res.Body.Close()
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
-		h.t.Fatalf("GET %s: read body: %v", path, err)
+		h.t.Fatalf("%s %s: read body: %v", req.Method, req.URL.Path, err)
 	}
 	return &Response{t: h.t, Status: res.StatusCode, Body: body}
 }
@@ -60,6 +92,22 @@ func (r *Response) ExpectErrorCode(code string) {
 	}
 }
 
+// ExpectErrorDetail asserts the error envelope explains why field was rejected.
+func (r *Response) ExpectErrorDetail(field string) {
+	r.t.Helper()
+	var env struct {
+		Error struct {
+			Details map[string]string `json:"details"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(r.Body, &env); err != nil {
+		r.t.Fatalf("body is not an error envelope: %s", r.Body)
+	}
+	if env.Error.Details[field] == "" {
+		r.t.Fatalf("error.details has no entry for %q; body: %s", field, r.Body)
+	}
+}
+
 // ExpectJSONField asserts a top-level string field of a JSON object body.
 func (r *Response) ExpectJSONField(key, want string) {
 	r.t.Helper()
@@ -69,5 +117,14 @@ func (r *Response) ExpectJSONField(key, want string) {
 	}
 	if got, _ := obj[key].(string); got != want {
 		r.t.Fatalf("%s = %q, want %q; body: %s", key, got, want, r.Body)
+	}
+}
+
+// ExpectSameAs asserts r has exactly other's status and body, as the
+// anti-enumeration rules require (ADR-0005).
+func (r *Response) ExpectSameAs(other *Response) {
+	r.t.Helper()
+	if r.Status != other.Status || !bytes.Equal(r.Body, other.Body) {
+		r.t.Fatalf("responses differ:\n  got  %d %s\n  want %d %s", r.Status, r.Body, other.Status, other.Body)
 	}
 }
