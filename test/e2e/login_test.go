@@ -3,6 +3,7 @@ package e2e_test
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -70,11 +71,15 @@ func TestFailedLoginsAreIndistinguishable(t *testing.T) {
 	wrongPassword := d.API.Login("alice@example.com", "not the password")
 	unknownEmail := d.API.Login("nobody@example.com", driver.DefaultPassword)
 	unverified := d.API.Login("unverified@example.com", driver.DefaultPassword)
+	// No account can have a password outside the policy, so it is rejected
+	// without hashing, with the same response.
+	tooLong := d.API.Login("alice@example.com", strings.Repeat("x", 129))
 
 	wrongPassword.ExpectStatus(http.StatusUnauthorized)
 	wrongPassword.ExpectErrorCode("invalid_credentials")
 	unknownEmail.ExpectSameAs(wrongPassword)
 	unverified.ExpectSameAs(wrongPassword)
+	tooLong.ExpectSameAs(wrongPassword)
 }
 
 func TestLoginRejectsAMalformedEmail(t *testing.T) {

@@ -35,3 +35,4 @@
   - `d.API.*` devuelve respuestas crudas para los tests de contrato.
   - `User.Login()` abre otra Sesión del mismo Usuario, como desde otro dispositivo.
   - Los tests del 02 se adaptaron a esta forma.
+- Agregado tras la revisión: todo body tiene un tope de 64 KiB (`httpx.LimitBody`, global en bootstrap). Si se supera, responde 413 `payload_too_large`, un código nuevo que ya figura en la tabla de la spec. El login rechaza sin hashear una password fuera de la política (8–128) con `invalid_credentials`, la misma respuesta que una password incorrecta. Así nadie puede ocupar los turnos del hasher con passwords enormes.

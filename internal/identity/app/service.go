@@ -185,6 +185,12 @@ func (s *Service) Login(ctx context.Context, rawEmail, password string) (Tokens,
 	if err != nil {
 		return Tokens{}, domain.FieldErrors{"email": err.Error()}
 	}
+	// No account has a password outside the policy, so there is nothing to
+	// hash. Skipping it depends only on the input, not on whether the email
+	// exists, so it reveals nothing.
+	if domain.ValidatePassword(password) != nil {
+		return Tokens{}, domain.ErrInvalidCredentials
+	}
 	user, found, err := s.d.Users.FindByEmail(ctx, email)
 	if err != nil {
 		return Tokens{}, err

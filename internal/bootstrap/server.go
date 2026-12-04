@@ -70,7 +70,7 @@ func New(pool *pgxpool.Pool, secrets Secrets, opts Options) (http.Handler, error
 
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
-	r.Use(gin.Recovery())
+	r.Use(gin.Recovery(), httpx.LimitBody(httpx.MaxBodyBytes))
 
 	r.NoRoute(func(c *gin.Context) { httpx.WriteError(c, httpx.ErrNotFound) })
 	r.GET("/healthz", healthz(pool))

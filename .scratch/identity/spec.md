@@ -189,6 +189,7 @@ Los errores responden `{"error":{"code","message"}}`. Códigos estables:
 | `invalid_refresh_token` | 401 | Refresh inexistente, vencido, reusado o de una Sesión revocada. |
 | `unauthorized` | 401 | Falta el Bearer o es inválido o está vencido. |
 | `not_found` | 404 | No existe el recurso. |
+| `payload_too_large` | 413 | El body supera el límite (64 KiB). |
 | `rate_limited` | 429 | Se acompaña del header `Retry-After`. |
 | `database_unavailable` | 503 | `/healthz` no logra hacer ping a la DB. |
 | `internal` | 500 | Error no previsto; el detalle sólo va al log. |

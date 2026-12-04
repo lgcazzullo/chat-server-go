@@ -143,13 +143,20 @@ func principal(c *gin.Context) app.Principal {
 	return c.MustGet(principalKey).(app.Principal)
 }
 
-// bind decodes the JSON body into dst, answering validation_error if it is malformed.
+// bind decodes the JSON body into dst, answering payload_too_large if it
+// exceeds the body limit and validation_error if it is malformed.
 func bind(c *gin.Context, dst any) bool {
-	if err := c.ShouldBindJSON(dst); err != nil {
+	err := c.ShouldBindJSON(dst)
+	var tooLarge *http.MaxBytesError
+	switch {
+	case err == nil:
+		return true
+	case errors.As(err, &tooLarge):
+		httpx.WriteError(c, httpx.ErrPayloadTooLarge)
+	default:
 		httpx.WriteError(c, httpx.Validation(map[string]string{"body": "must be a JSON object"}))
-		return false
 	}
-	return true
+	return false
 }
 
 func writeError(c *gin.Context, err error) {
