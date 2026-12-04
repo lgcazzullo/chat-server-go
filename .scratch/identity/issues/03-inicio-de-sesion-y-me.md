@@ -15,3 +15,4 @@
 - [ ] Con el FakeClock 16 min después del login, `GET /me` → 401 `unauthorized`.
 - [ ] El middleware Bearer deja UserID y SessionID disponibles para los handlers (`SessionID` UUIDv7 se agrega a `shared` en este ticket).
 - [ ] El driver e2e expone `Login`, `RegisterVerified(username)`, `Me`.
+- [ ] El driver pasa a ser por actor (ADR-0011): `RegisterVerified` devuelve un handle de Usuario que guarda su Sesión (`alice.Me()`), y las acciones de alto nivel verifican el status dentro del driver, así los tests de journey no dependen del wire format. Las acciones de `Register`/`VerifyFromMail`/`ResendVerification` del ticket 02 se adaptan a esa forma; los tests de contrato siguen usando respuestas crudas.

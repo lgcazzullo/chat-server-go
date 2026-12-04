@@ -20,7 +20,7 @@
 
 **Implementado.** Decisiones y desvíos a revisar:
 
-- `POST /auth/resend-verification` con un email mal formado responde 400 `validation_error` en lugar de 202. ADR-0005 dice "siempre 202", pero un formato inválido no revela si el email existe.
+- `POST /auth/resend-verification` con un email mal formado responde 400 `validation_error`. **Decidido:** se mantiene y ADR-0005 quedó aclarado (202 para todo pedido bien formado, 400 para uno mal formado).
 - Si se pide reenvío para un email ya verificado, responde 202 y no manda nada.
 - Los 202 de register y resend devuelven el mismo cuerpo, `{"status":"accepted"}`.
 - Al emitir un token nuevo, los anteriores del mismo propósito se **borran** en lugar de marcarse como usados.
@@ -35,5 +35,5 @@
   - `bootstrap.Options.Mailer` es el override.
 - Driver (`test/e2e/driver`):
   - es por server y devuelve `*e2e.Response`, así que los tests todavía comparan status HTTP;
-  - los handles por actor (`alice := d.RegisterVerified("alice")`) llegan con login en 03, cuando un actor tiene estado propio (su Sesión).
+  - **Decidido:** los handles por actor (`alice := d.RegisterVerified("alice")`) llegan con login en 03, cuando un actor tiene estado propio (su Sesión). Quedó como criterio en el ticket 03.
 - `sqlc.yaml` está en la raíz y el código generado en `internal/identity/adapters/pg/sqlcgen`. Para regenerarlo: `sqlc generate`.
