@@ -29,7 +29,7 @@ type OneTimeTokenRepository interface {
 }
 
 type PasswordHasher interface {
-	Hash(password string) (string, error)
+	Hash(ctx context.Context, password string) (string, error)
 }
 
 type MailKind string

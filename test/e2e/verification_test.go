@@ -2,6 +2,7 @@ package e2e_test
 
 import (
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -118,4 +119,40 @@ func TestResendVerificationRejectsAMalformedEmail(t *testing.T) {
 	res.ExpectStatus(http.StatusBadRequest)
 	res.ExpectErrorCode("validation_error")
 	res.ExpectErrorDetail("email")
+}
+
+func TestResendSucceedsEvenIfTheMailFails(t *testing.T) {
+	t.Parallel()
+	d := driver.New(t)
+	d.Register("ana@example.com", "ana", "correct horse").ExpectStatus(http.StatusAccepted)
+	d.H.Mailer.SetFailing(true)
+
+	d.ResendVerification("ana@example.com").ExpectStatus(http.StatusAccepted)
+}
+
+func TestConcurrentResendsLeaveOnlyOneWorkingToken(t *testing.T) {
+	t.Parallel()
+	d := driver.New(t)
+	d.Register("ana@example.com", "ana", "correct horse").ExpectStatus(http.StatusAccepted)
+
+	const n = 10
+	var wg sync.WaitGroup
+	for range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			d.ResendVerification("ana@example.com")
+		}()
+	}
+	wg.Wait()
+
+	working := 0
+	for _, token := range d.VerificationTokens("ana@example.com") {
+		if d.VerifyEmail(token).Status == http.StatusNoContent {
+			working++
+		}
+	}
+	if working != 1 {
+		t.Fatalf("working verification tokens = %d, want 1", working)
+	}
 }

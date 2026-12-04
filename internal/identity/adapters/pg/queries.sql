@@ -31,3 +31,7 @@ WHERE token_hash = sqlc.arg(token_hash)
   AND used_at IS NULL
   AND expires_at > sqlc.arg(now)
 RETURNING user_id;
+
+-- name: LockUser :exec
+-- Serializes writers of one user's rows until the transaction ends.
+SELECT 1 FROM users WHERE id = $1 FOR UPDATE;

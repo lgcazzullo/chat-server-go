@@ -120,6 +120,16 @@ func (q *Queries) InsertOneTimeToken(ctx context.Context, arg InsertOneTimeToken
 	return err
 }
 
+const lockUser = `-- name: LockUser :exec
+SELECT 1 FROM users WHERE id = $1 FOR UPDATE
+`
+
+// Serializes writers of one user's rows until the transaction ends.
+func (q *Queries) LockUser(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, lockUser, id)
+	return err
+}
+
 const markEmailVerified = `-- name: MarkEmailVerified :exec
 UPDATE users
 SET email_verified_at = COALESCE(email_verified_at, $1)

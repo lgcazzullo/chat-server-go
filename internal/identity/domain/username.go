@@ -25,10 +25,11 @@ var reserved = map[string]bool{
 	"webmaster": true, "healthz": true,
 }
 
-// ParseUsername normalizes raw to lower case and validates it. A well-formed
+// ParseUsername normalizes raw to lower case and validates it; surrounding
+// whitespace is rejected, not trimmed. A well-formed
 // but reserved name returns ErrUsernameReserved.
 func ParseUsername(raw string) (Username, error) {
-	s := strings.ToLower(strings.TrimSpace(raw))
+	s := strings.ToLower(raw)
 	if !usernamePattern.MatchString(s) {
 		return "", errInvalidUsername
 	}

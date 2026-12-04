@@ -113,6 +113,11 @@ func NewOneTimeTokenRepository(pool *pgxpool.Pool) *OneTimeTokenRepository {
 func (r *OneTimeTokenRepository) Replace(ctx context.Context, t domain.OneTimeToken) error {
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		q := sqlcgen.New(tx)
+		// Without the lock, two concurrent Replaces each delete before the
+		// other inserts, and both new tokens survive.
+		if err := q.LockUser(ctx, userIDParam(t.UserID)); err != nil {
+			return err
+		}
 		if err := q.DeleteOneTimeTokens(ctx, sqlcgen.DeleteOneTimeTokensParams{UserID: userIDParam(t.UserID), Purpose: string(t.Purpose)}); err != nil {
 			return err
 		}

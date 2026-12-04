@@ -56,7 +56,7 @@ func TestEmailIsCaseInsensitive(t *testing.T) {
 func TestRegisterRejectsMalformedUsernames(t *testing.T) {
 	t.Parallel()
 	d := driver.New(t)
-	for _, username := range []string{"ab", "abcdefghijklmnopqrstu", "ana-maria", "ana maria", "añá", ""} {
+	for _, username := range []string{"ab", "abcdefghijklmnopqrstu", "ana-maria", "ana maria", " ana ", "añá", ""} {
 		t.Run(username, func(t *testing.T) {
 			res := d.Register("ana@example.com", username, "correct horse")
 
@@ -138,4 +138,17 @@ func TestRegisterRejectsAMalformedBody(t *testing.T) {
 
 	res.ExpectStatus(http.StatusBadRequest)
 	res.ExpectErrorCode("validation_error")
+}
+
+func TestRegisterSucceedsEvenIfTheVerificationMailFails(t *testing.T) {
+	t.Parallel()
+	d := driver.New(t)
+	d.H.Mailer.SetFailing(true)
+
+	d.Register("ana@example.com", "ana", "correct horse").ExpectStatus(http.StatusAccepted)
+
+	// The Usuario exists, so once mail works again a resend reaches it.
+	d.H.Mailer.SetFailing(false)
+	d.ResendVerification("ana@example.com").ExpectStatus(http.StatusAccepted)
+	d.VerifyFromMail("ana@example.com").ExpectStatus(http.StatusNoContent)
 }

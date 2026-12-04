@@ -3,6 +3,7 @@
 package argon2id
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
@@ -22,12 +23,30 @@ type Params struct {
 // DefaultParams follow the OWASP minimum recommendation for argon2id.
 var DefaultParams = Params{Memory: 19 * 1024, Time: 2, Threads: 1, SaltLen: 16, KeyLen: 32}
 
-type Hasher struct{ p Params }
+type Hasher struct {
+	p     Params
+	slots chan struct{}
+}
 
-func New(p Params) *Hasher { return &Hasher{p: p} }
+// New returns a Hasher that runs at most maxConcurrent hashes at once, so
+// peak memory stays near maxConcurrent × p.Memory however many requests
+// arrive. Callers beyond the limit wait their turn.
+func New(p Params, maxConcurrent int) *Hasher {
+	if maxConcurrent < 1 {
+		maxConcurrent = 1
+	}
+	return &Hasher{p: p, slots: make(chan struct{}, maxConcurrent)}
+}
 
-// Hash returns $argon2id$v=19$m=…,t=…,p=…$salt$key with base64 (raw, std) parts.
-func (h *Hasher) Hash(password string) (string, error) {
+// Hash returns $argon2id$v=19$m=…,t=…,p=…$salt$key with base64 (raw, std)
+// parts. It returns ctx's error if ctx ends while waiting for a free slot.
+func (h *Hasher) Hash(ctx context.Context, password string) (string, error) {
+	select {
+	case h.slots <- struct{}{}:
+		defer func() { <-h.slots }()
+	case <-ctx.Done():
+		return "", fmt.Errorf("argon2id: wait for a hashing slot: %w", ctx.Err())
+	}
 	salt := make([]byte, h.p.SaltLen)
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("argon2id: salt: %w", err)

@@ -28,7 +28,12 @@
   - el Usuario y su primer token de verificación se crean en una sola transacción;
   - consumir el token y marcar el email verificado también van en una sola transacción.
 - Timing: los dos caminos de register (email nuevo o existente) hashean la password, pero el camino nuevo también inserta filas, así que no tardan exactamente lo mismo. El rate limiting (09) mitiga esto.
+- Timing de resend: un email registrado sin verificar reemplaza el token y manda mail; uno desconocido o verificado solo hace el SELECT, así que tarda menos. Misma fuga y misma mitigación (09) que en register. Igualarlos del todo pide sacar el trabajo del request (envío asíncrono u outbox).
+- El mail se manda después de commitear y es best-effort: si falla, se loguea y el request responde igual (202). El Usuario se recupera con resend-verification.
+- Reemplazar el token de un Usuario bloquea su fila (`SELECT ... FOR UPDATE`), así dos resends concurrentes no dejan dos tokens válidos.
 - `LogMailer`, el mailer de producción en v1, loguea el token en claro: el log hace de buzón mientras no haya un proveedor real.
+- El hasher argon2id corre como máximo `GOMAXPROCS` hashes a la vez (19 MiB cada uno); el resto espera su turno o abandona si el request se cancela.
+- Un username con espacios alrededor se rechaza (`validation_error`) en vez de recortarse.
 - Ports:
   - `Mailer.Send(Mail{To, Kind, Token})` está en `identity/app`.
   - `FakeMailer` vive en `test/e2e`.

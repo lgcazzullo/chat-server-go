@@ -6,6 +6,7 @@ package bootstrap
 import (
 	"log/slog"
 	"net/http"
+	"runtime"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -42,7 +43,9 @@ func New(pool *pgxpool.Pool, opts Options) http.Handler {
 	identitySvc := identity.NewService(identity.Deps{
 		Users:  identitypg.NewUserRepository(pool),
 		Tokens: identitypg.NewOneTimeTokenRepository(pool),
-		Hasher: argon2id.New(argon2id.DefaultParams),
+		// argon2id is CPU-bound with one thread, so more parallel hashes than
+		// GOMAXPROCS add memory but no throughput.
+		Hasher: argon2id.New(argon2id.DefaultParams, runtime.GOMAXPROCS(0)),
 		Mailer: opts.Mailer,
 		Clock:  opts.Clock,
 		IDs:    shared.UUIDv7Generator{},

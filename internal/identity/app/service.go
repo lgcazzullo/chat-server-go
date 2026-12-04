@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/luiscazzullo/chat-server/internal/identity/domain"
 	"github.com/luiscazzullo/chat-server/internal/shared"
@@ -46,15 +47,17 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) error {
 	if taken {
 		return domain.ErrUsernameTaken
 	}
-	// Hash before looking up the email, so both outcomes cost the same time.
-	hash, err := s.d.Hasher.Hash(in.Password)
+	// Hash before looking up the email, so the costliest step is shared by both
+	// outcomes. They still differ by the insert transaction (see ticket 02).
+	hash, err := s.d.Hasher.Hash(ctx, in.Password)
 	if err != nil {
 		return fmt.Errorf("register: hash password: %w", err)
 	}
 	if _, found, err := s.d.Users.FindByEmail(ctx, email); err != nil {
 		return err
 	} else if found {
-		return s.warnOwner(ctx, email)
+		s.warnOwner(ctx, email)
+		return nil
 	}
 
 	now := s.d.Clock.Now()
@@ -65,11 +68,13 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) error {
 	}
 	switch err := s.d.Users.Create(ctx, user, token); {
 	case errors.Is(err, domain.ErrEmailTaken): // lost a race with a concurrent registration
-		return s.warnOwner(ctx, email)
+		s.warnOwner(ctx, email)
+		return nil
 	case err != nil:
 		return err
 	}
-	return s.mailVerification(ctx, user.Email, plain)
+	s.mailVerification(ctx, user.Email, plain)
+	return nil
 }
 
 // parseRegistration validates every field, reporting all format problems at
@@ -126,19 +131,23 @@ func (s *Service) ResendVerification(ctx context.Context, rawEmail string) error
 	if err := s.d.Tokens.Replace(ctx, token); err != nil {
 		return err
 	}
-	return s.mailVerification(ctx, user.Email, plain)
-}
-
-func (s *Service) mailVerification(ctx context.Context, to domain.Email, token string) error {
-	if err := s.d.Mailer.Send(ctx, Mail{To: to.String(), Kind: MailVerifyEmail, Token: token}); err != nil {
-		return fmt.Errorf("send verification mail: %w", err)
-	}
+	s.mailVerification(ctx, user.Email, plain)
 	return nil
 }
 
-func (s *Service) warnOwner(ctx context.Context, email domain.Email) error {
-	if err := s.d.Mailer.Send(ctx, Mail{To: email.String(), Kind: MailRegistrationAttempt}); err != nil {
-		return fmt.Errorf("send registration notice: %w", err)
+// Mail is sent after the data it refers to is committed, so delivery is best
+// effort: a failure is logged instead of turning a done request into a 500.
+// The Usuario can recover through resend-verification.
+func (s *Service) mailVerification(ctx context.Context, to domain.Email, token string) {
+	s.send(ctx, Mail{To: to.String(), Kind: MailVerifyEmail, Token: token})
+}
+
+func (s *Service) warnOwner(ctx context.Context, email domain.Email) {
+	s.send(ctx, Mail{To: email.String(), Kind: MailRegistrationAttempt})
+}
+
+func (s *Service) send(ctx context.Context, m Mail) {
+	if err := s.d.Mailer.Send(ctx, m); err != nil {
+		slog.ErrorContext(ctx, "identity: mail not delivered", "kind", m.Kind, "err", err)
 	}
-	return nil
 }
