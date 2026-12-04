@@ -1,0 +1,42 @@
+// Package domain holds the Identity rules: who a Usuario is, what makes an
+// Email de acceso, a Username or a password acceptable, and the one-time
+// tokens that prove control of a mailbox. It imports no infrastructure.
+package domain
+
+import (
+	"errors"
+	"sort"
+	"strings"
+)
+
+var (
+	ErrUsernameReserved = errors.New("username is reserved")
+	ErrUsernameTaken    = errors.New("username is taken")
+	ErrEmailTaken       = errors.New("email is taken")
+	// ErrInvalidToken covers a one-time token that does not exist, expired or was already used.
+	ErrInvalidToken = errors.New("invalid token")
+)
+
+// FieldErrors reports why each input field was rejected, keyed by field name.
+type FieldErrors map[string]string
+
+func (fe FieldErrors) Error() string {
+	keys := make([]string, 0, len(fe))
+	for k := range fe {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, k+": "+fe[k])
+	}
+	return "invalid input: " + strings.Join(parts, "; ")
+}
+
+// OrNil returns fe as an error, or nil when no field was rejected.
+func (fe FieldErrors) OrNil() error {
+	if len(fe) == 0 {
+		return nil
+	}
+	return fe
+}

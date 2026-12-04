@@ -18,6 +18,8 @@ type Error struct {
 	Status  int
 	Code    string
 	Message string
+	// Details explains, per input field, why a request was rejected.
+	Details map[string]string
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
@@ -33,8 +35,14 @@ type envelope struct {
 }
 
 type envelopeBody struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code    string            `json:"code"`
+	Message string            `json:"message"`
+	Details map[string]string `json:"details,omitempty"`
+}
+
+// Validation is a 400 validation_error explaining each rejected field.
+func Validation(details map[string]string) *Error {
+	return &Error{Status: http.StatusBadRequest, Code: "validation_error", Message: "request is invalid", Details: details}
 }
 
 // WriteError renders err in the standard envelope. Errors that are not *Error
@@ -45,5 +53,5 @@ func WriteError(c *gin.Context, err error) {
 		slog.ErrorContext(c.Request.Context(), "internal error", "method", c.Request.Method, "path", c.Request.URL.Path, "err", err)
 		e = errInternal
 	}
-	c.AbortWithStatusJSON(e.Status, envelope{Error: envelopeBody{Code: e.Code, Message: e.Message}})
+	c.AbortWithStatusJSON(e.Status, envelope{Error: envelopeBody{Code: e.Code, Message: e.Message, Details: e.Details}})
 }

@@ -95,9 +95,11 @@ type H struct {
 	dbName  string
 	pool    *pgxpool.Pool
 	Clock   *FakeClock
+	Mailer  *FakeMailer
 }
 
-// New gives the test its own database (cloned from the template) and server.
+// New gives the test its own database (cloned from the template) and server,
+// with a FakeClock and a FakeMailer in place of the real ones.
 func New(t *testing.T) *H {
 	t.Helper()
 	ctx := context.Background()
@@ -119,10 +121,11 @@ func New(t *testing.T) *H {
 	t.Cleanup(pool.Close)
 
 	clock := NewFakeClock(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
-	srv := httptest.NewServer(bootstrap.New(pool, bootstrap.Options{Clock: clock}))
+	mailer := NewFakeMailer()
+	srv := httptest.NewServer(bootstrap.New(pool, bootstrap.Options{Clock: clock, Mailer: mailer}))
 	t.Cleanup(srv.Close) // registered last, so it runs before the pool closes
 
-	return &H{t: t, baseURL: srv.URL, dbName: name, pool: pool, Clock: clock}
+	return &H{t: t, baseURL: srv.URL, dbName: name, pool: pool, Clock: clock, Mailer: mailer}
 }
 
 func createDatabase(ctx context.Context, name, template string) error {
