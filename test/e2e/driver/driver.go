@@ -104,6 +104,16 @@ func (d *Driver) ReceivedRegistrationNotice(email string) bool {
 	return len(d.H.Mailer.Of(email, e2e.MailRegistrationAttempt)) > 0
 }
 
+// RefreshRejected presents refreshToken and asserts the server refuses it as
+// invalid. Unknown, expired, reused and revoked tokens all look alike to the
+// client, so there is one rejection to check.
+func (d *Driver) RefreshRejected(refreshToken string) {
+	d.t.Helper()
+	res := d.API.Refresh(refreshToken)
+	res.ExpectStatus(http.StatusUnauthorized)
+	res.ExpectErrorCode("invalid_refresh_token")
+}
+
 // RevokedSession is a SessionRevoked event as the test sees it.
 type RevokedSession struct {
 	SessionID string

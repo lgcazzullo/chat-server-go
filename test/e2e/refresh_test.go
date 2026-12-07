@@ -35,10 +35,7 @@ func TestARedeemedRefreshTokenStopsWorking(t *testing.T) {
 	redeemed := alice.Session.RefreshToken
 	alice.Refresh()
 
-	res := d.API.Refresh(redeemed)
-
-	res.ExpectStatus(http.StatusUnauthorized)
-	res.ExpectErrorCode("invalid_refresh_token")
+	d.RefreshRejected(redeemed)
 }
 
 func TestAnUnknownRefreshTokenIsRejected(t *testing.T) {
@@ -50,10 +47,7 @@ func TestAnUnknownRefreshTokenIsRejected(t *testing.T) {
 		"empty":   "",
 	} {
 		t.Run(name, func(t *testing.T) {
-			res := d.API.Refresh(token)
-
-			res.ExpectStatus(http.StatusUnauthorized)
-			res.ExpectErrorCode("invalid_refresh_token")
+			d.RefreshRejected(token)
 		})
 	}
 }
@@ -64,10 +58,7 @@ func TestARefreshTokenExpiresAfter30DaysUnused(t *testing.T) {
 	alice := d.RegisterVerified("alice")
 
 	d.H.Clock.Advance(30 * 24 * time.Hour)
-	res := d.API.Refresh(alice.Session.RefreshToken)
-
-	res.ExpectStatus(http.StatusUnauthorized)
-	res.ExpectErrorCode("invalid_refresh_token")
+	d.RefreshRejected(alice.Session.RefreshToken)
 }
 
 func TestEachRefreshRestartsThe30DayWindow(t *testing.T) {
@@ -89,14 +80,9 @@ func TestReusingARefreshTokenRevokesItsSession(t *testing.T) {
 	stolen := laptop.Session.RefreshToken
 	laptop.Refresh() // the legitimate client rotates first
 
-	reuse := d.API.Refresh(stolen)
-	latest := d.API.Refresh(laptop.Session.RefreshToken)
-
-	reuse.ExpectStatus(http.StatusUnauthorized)
-	reuse.ExpectErrorCode("invalid_refresh_token")
-	latest.ExpectStatus(http.StatusUnauthorized)
-	latest.ExpectErrorCode("invalid_refresh_token")
-	phone.Refresh() // another Sesión of the same Usuario is unaffected
+	d.RefreshRejected(stolen)
+	d.RefreshRejected(laptop.Session.RefreshToken) // the reuse revoked the whole Sesión
+	phone.Refresh()                                // another Sesión of the same Usuario is unaffected
 }
 
 func TestRevocationByReuseIsPublishedOnce(t *testing.T) {
@@ -110,8 +96,8 @@ func TestRevocationByReuseIsPublishedOnce(t *testing.T) {
 		t.Fatalf("a plain refresh published %+v, want nothing", got)
 	}
 
-	d.API.Refresh(stolen).ExpectStatus(http.StatusUnauthorized)
-	d.API.Refresh(stolen).ExpectStatus(http.StatusUnauthorized) // the Sesión is already revoked
+	d.RefreshRejected(stolen)
+	d.RefreshRejected(stolen) // the Sesión is already revoked
 
 	want := []driver.RevokedSession{{SessionID: laptop.Session.ID, UserID: laptop.Me().ID}}
 	if got := d.RevokedSessions(); !slices.Equal(got, want) {
