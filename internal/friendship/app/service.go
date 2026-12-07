@@ -94,20 +94,9 @@ type FormedFriendship struct {
 // domain.ErrRequestNotFound, alike, if rawID is malformed or names no open
 // Solicitud, one not sent to me, or one I rejected (spec stories 12 and 13).
 func (s *Service) AcceptRequest(ctx context.Context, me shared.UserID, rawID string) (FormedFriendship, error) {
-	id, err := domain.ParseRequestID(rawID)
+	found, err := s.findReceived(ctx, me, rawID)
 	if err != nil {
 		return FormedFriendship{}, err
-	}
-	// Read once without the lock to learn the pair; the lock is per pair.
-	found, ok, err := s.d.Repo.FindRequest(ctx, id)
-	if err != nil {
-		return FormedFriendship{}, err
-	}
-	if !ok {
-		return FormedFriendship{}, domain.ErrRequestNotFound
-	}
-	if found.RecipientID != me {
-		return FormedFriendship{}, domain.ErrRequestNotFound
 	}
 	// Before forming the Amistad, so a failure here does not leave it formed
 	// with an error the client would retry into a 404. Usuarios are never
@@ -119,7 +108,7 @@ func (s *Service) AcceptRequest(ctx context.Context, me shared.UserID, rawID str
 	var formed domain.Friendship
 	err = s.d.Repo.InPair(ctx, found.Pair(), func(tx PairTx) error {
 		// Read again under the lock: it may have been closed meanwhile.
-		req, ok, err := tx.FindRequest(ctx, id)
+		req, ok, err := tx.FindRequest(ctx, found.ID)
 		if err != nil {
 			return err
 		}
@@ -129,7 +118,7 @@ func (s *Service) AcceptRequest(ctx context.Context, me shared.UserID, rawID str
 		if formed, err = req.Accept(me, s.d.Clock.Now()); err != nil {
 			return err
 		}
-		if err := tx.DeleteRequest(ctx, id); err != nil {
+		if err := tx.DeleteRequest(ctx, found.ID); err != nil {
 			return err
 		}
 		return tx.CreateFriendship(ctx, formed)
@@ -138,4 +127,49 @@ func (s *Service) AcceptRequest(ctx context.Context, me shared.UserID, rawID str
 		return FormedFriendship{}, err
 	}
 	return FormedFriendship{Friendship: formed, User: profiles[found.SenderID]}, nil
+}
+
+// RejectRequest rejects, on behalf of me, the Solicitud whose ID is rawID. It
+// stays open, so its sender keeps seeing it pending and is never told
+// (Rechazo silencioso, ADR-0006). It returns domain.ErrRequestNotFound,
+// alike, if rawID is malformed or names no open Solicitud, one not sent to
+// me, or one I already rejected (spec stories 12 and 13).
+func (s *Service) RejectRequest(ctx context.Context, me shared.UserID, rawID string) error {
+	found, err := s.findReceived(ctx, me, rawID)
+	if err != nil {
+		return err
+	}
+	return s.d.Repo.InPair(ctx, found.Pair(), func(tx PairTx) error {
+		// Read again under the lock: it may have changed meanwhile.
+		req, ok, err := tx.FindRequest(ctx, found.ID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return domain.ErrRequestNotFound
+		}
+		if _, err := req.Reject(me); err != nil {
+			return err
+		}
+		return tx.RejectRequest(ctx, req.ID)
+	})
+}
+
+// findReceived reads, without the lock, the open Solicitud whose ID is rawID
+// to learn its pair, since the lock is per pair. It returns
+// domain.ErrRequestNotFound if rawID is malformed or names no open Solicitud
+// sent to me; the caller must read it again inside InPair.
+func (s *Service) findReceived(ctx context.Context, me shared.UserID, rawID string) (domain.FriendRequest, error) {
+	id, err := domain.ParseRequestID(rawID)
+	if err != nil {
+		return domain.FriendRequest{}, err
+	}
+	found, ok, err := s.d.Repo.FindRequest(ctx, id)
+	if err != nil {
+		return domain.FriendRequest{}, err
+	}
+	if !ok || found.RecipientID != me {
+		return domain.FriendRequest{}, domain.ErrRequestNotFound
+	}
+	return found, nil
 }

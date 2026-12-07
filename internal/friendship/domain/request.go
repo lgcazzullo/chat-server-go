@@ -99,3 +99,15 @@ func (r FriendRequest) Accept(by shared.UserID, now time.Time) (Friendship, erro
 	}
 	return Friendship{Pair: r.Pair(), CreatedAt: now.Truncate(time.Microsecond)}, nil
 }
+
+// Reject lets by reject the Solicitud, which leaves it open but rejected:
+// gone for its recipient, still pending for its sender (Rechazo silencioso).
+// Only its recipient may reject it, and only while it is pending (spec
+// stories 12 and 13).
+func (r FriendRequest) Reject(by shared.UserID) (FriendRequest, error) {
+	if by != r.RecipientID || r.Status != RequestPending {
+		return FriendRequest{}, ErrRequestNotFound
+	}
+	r.Status = RequestRejected
+	return r, nil
+}

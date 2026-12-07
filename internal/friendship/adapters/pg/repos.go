@@ -75,6 +75,13 @@ func (t pairTx) DeleteRequest(ctx context.Context, id domain.RequestID) error {
 	return nil
 }
 
+func (t pairTx) RejectRequest(ctx context.Context, id domain.RequestID) error {
+	if err := t.q.RejectFriendRequest(ctx, requestIDParam(id)); err != nil {
+		return fmt.Errorf("pg: reject friend request: %w", err)
+	}
+	return nil
+}
+
 func (t pairTx) AreFriends(ctx context.Context) (bool, error) {
 	exists, err := t.q.FriendshipExists(ctx, sqlcgen.FriendshipExistsParams{
 		UserA: userIDParam(t.pair.A),

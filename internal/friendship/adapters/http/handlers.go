@@ -25,6 +25,7 @@ func Register(r gin.IRouter, svc *app.Service, requireBearer gin.HandlerFunc) {
 	authed := r.Group("", requireBearer)
 	authed.POST("/friend-requests", h.sendRequest)
 	authed.POST("/friend-requests/:id/accept", h.acceptRequest)
+	authed.POST("/friend-requests/:id/reject", h.rejectRequest)
 	authed.GET("/friends", h.listFriends)
 	authed.GET("/friend-requests/incoming", h.listIncoming)
 	authed.GET("/friend-requests/outgoing", h.listOutgoing)
@@ -78,6 +79,14 @@ func (h handlers) acceptRequest(c *gin.Context) {
 		User:  toProfileJSON(formed.User),
 		Since: formed.CreatedAt,
 	})
+}
+
+func (h handlers) rejectRequest(c *gin.Context) {
+	if err := h.svc.RejectRequest(c.Request.Context(), httpx.PrincipalOf(c).UserID, c.Param("id")); err != nil {
+		writeError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 // pageJSON is a page of a list. NextCursor is null on the last page.

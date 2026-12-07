@@ -270,3 +270,12 @@ func (q *Queries) LockPair(ctx context.Context, arg LockPairParams) error {
 	_, err := q.db.Exec(ctx, lockPair, arg.UserA, arg.UserB)
 	return err
 }
+
+const rejectFriendRequest = `-- name: RejectFriendRequest :exec
+UPDATE friend_requests SET status = 'rejected' WHERE id = $1
+`
+
+func (q *Queries) RejectFriendRequest(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, rejectFriendRequest, id)
+	return err
+}
