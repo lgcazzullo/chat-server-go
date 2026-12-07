@@ -69,6 +69,17 @@ func (d *Driver) Login(email, password string) *User {
 	return &User{d: d, Email: email, Password: password, Session: d.decodeSession(res)}
 }
 
+// TryLogin attempts a login and reports whether it succeeded, without
+// failing the test when it does not: for races where either outcome is valid.
+func (d *Driver) TryLogin(email, password string) (*User, bool) {
+	d.t.Helper()
+	res := d.API.Login(email, password)
+	if res.Status != http.StatusOK {
+		return nil, false
+	}
+	return &User{d: d, Email: email, Password: password, Session: d.decodeSession(res)}, true
+}
+
 // decodeSession reads the token pair that login and refresh answer with.
 func (d *Driver) decodeSession(res *e2e.Response) Session {
 	d.t.Helper()
@@ -96,6 +107,36 @@ func (d *Driver) LatestVerificationToken(email string) string {
 // email, oldest first.
 func (d *Driver) VerificationTokens(email string) []string {
 	return d.H.Mailer.Tokens(email, e2e.MailVerifyEmail)
+}
+
+// ForgotPassword asks for a recovery mail.
+func (d *Driver) ForgotPassword(email string) {
+	d.t.Helper()
+	d.API.ForgotPassword(email).ExpectStatus(http.StatusAccepted)
+}
+
+// ResetFromMail defines newPassword with the token of the latest recovery
+// mail sent to email.
+func (d *Driver) ResetFromMail(email, newPassword string) {
+	d.t.Helper()
+	d.API.ResetPassword(d.LatestRecoveryToken(email), newPassword).ExpectStatus(http.StatusNoContent)
+}
+
+// LatestRecoveryToken returns the token of the latest recovery mail sent to
+// email, failing the test if there is none.
+func (d *Driver) LatestRecoveryToken(email string) string {
+	d.t.Helper()
+	tokens := d.RecoveryTokens(email)
+	if len(tokens) == 0 {
+		d.t.Fatalf("no recovery mail was sent to %s", email)
+	}
+	return tokens[len(tokens)-1]
+}
+
+// RecoveryTokens returns the tokens of every recovery mail sent to email,
+// oldest first.
+func (d *Driver) RecoveryTokens(email string) []string {
+	return d.H.Mailer.Tokens(email, e2e.MailResetPassword)
 }
 
 // ReceivedRegistrationNotice reports whether email's owner was warned that
@@ -234,6 +275,16 @@ func (a API) Login(email, password string) *e2e.Response {
 func (a API) Refresh(refreshToken string) *e2e.Response {
 	a.t.Helper()
 	return a.h.Post("/auth/refresh", map[string]string{"refresh_token": refreshToken})
+}
+
+func (a API) ForgotPassword(email string) *e2e.Response {
+	a.t.Helper()
+	return a.h.Post("/auth/forgot-password", map[string]string{"email": email})
+}
+
+func (a API) ResetPassword(token, newPassword string) *e2e.Response {
+	a.t.Helper()
+	return a.h.Post("/auth/reset-password", map[string]string{"token": token, "new_password": newPassword})
 }
 
 // Logout calls POST /auth/logout with accessToken as Bearer.

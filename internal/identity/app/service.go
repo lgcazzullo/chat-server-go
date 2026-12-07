@@ -152,11 +152,41 @@ func (s *Service) ResendVerification(ctx context.Context, rawEmail string) error
 	return nil
 }
 
+// ForgotPassword mails a recovery token to email, invalidating earlier ones,
+// if it belongs to a Usuario, verified or not. The outcome is the same whether
+// or not it does (ADR-0005).
+func (s *Service) ForgotPassword(ctx context.Context, rawEmail string) error {
+	email, err := domain.ParseEmail(rawEmail)
+	if err != nil {
+		return domain.FieldErrors{"email": err.Error()}
+	}
+	user, found, err := s.d.Users.FindByEmail(ctx, email)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return nil
+	}
+	plain, token, err := domain.NewOneTimeToken(user.ID, domain.PurposeResetPassword, s.d.Clock.Now())
+	if err != nil {
+		return err
+	}
+	if err := s.d.Tokens.Replace(ctx, token); err != nil {
+		return err
+	}
+	s.mailRecovery(ctx, user.Email, plain)
+	return nil
+}
+
 // Mail is sent after the data it refers to is committed, so delivery is best
 // effort: a failure is logged instead of turning a done request into a 500.
-// The Usuario can recover through resend-verification.
+// The Usuario can ask again through resend-verification or forgot-password.
 func (s *Service) mailVerification(ctx context.Context, to domain.Email, token string) {
 	s.send(ctx, Mail{To: to.String(), Kind: MailVerifyEmail, Token: token})
+}
+
+func (s *Service) mailRecovery(ctx context.Context, to domain.Email, token string) {
+	s.send(ctx, Mail{To: to.String(), Kind: MailResetPassword, Token: token})
 }
 
 func (s *Service) warnOwner(ctx context.Context, email domain.Email) {
@@ -214,7 +244,7 @@ func (s *Service) Login(ctx context.Context, rawEmail, password string) (Tokens,
 	if err != nil {
 		return Tokens{}, err
 	}
-	if err := s.d.Sessions.Create(ctx, session, refresh); err != nil {
+	if err := s.d.Sessions.Create(ctx, session, refresh, user.PasswordHash); err != nil {
 		return Tokens{}, err
 	}
 	return s.tokensFor(session, plainRefresh, now)
@@ -268,9 +298,7 @@ func (s *Service) LogoutAll(ctx context.Context, p Principal) error {
 	if err != nil {
 		return err
 	}
-	for _, id := range revoked {
-		s.d.Events.Publish(ctx, shared.SessionRevoked{SessionID: id, UserID: p.UserID})
-	}
+	s.publishRevoked(ctx, p.UserID, revoked)
 	return nil
 }
 
@@ -302,10 +330,39 @@ func (s *Service) ChangePassword(ctx context.Context, p Principal, currentPasswo
 	if err != nil {
 		return err
 	}
-	for _, id := range revoked {
-		s.d.Events.Publish(ctx, shared.SessionRevoked{SessionID: id, UserID: user.ID})
-	}
+	s.publishRevoked(ctx, user.ID, revoked)
 	return nil
+}
+
+// ResetPassword completes a Recuperación de password: it consumes the recovery
+// token, sets newPassword, verifies the owner's email if it was not, and
+// revokes all its Sesiones (ADR-0004), publishing SessionRevoked for each.
+// An unknown, expired or used token fails with domain.ErrInvalidToken.
+func (s *Service) ResetPassword(ctx context.Context, token, newPassword string) error {
+	if err := domain.ValidatePassword(newPassword); err != nil {
+		return domain.FieldErrors{"new_password": err.Error()}
+	}
+	if token == "" {
+		return domain.ErrInvalidToken
+	}
+	hash, err := s.d.Hasher.Hash(ctx, newPassword)
+	if err != nil {
+		return fmt.Errorf("reset password: hash password: %w", err)
+	}
+	userID, revoked, err := s.d.Users.ResetPassword(ctx, domain.HashToken(token), hash, s.d.Clock.Now())
+	if err != nil {
+		return err
+	}
+	s.publishRevoked(ctx, userID, revoked)
+	return nil
+}
+
+// publishRevoked publishes SessionRevoked for each of userID's Sesiones in ids,
+// after the revocation has been committed.
+func (s *Service) publishRevoked(ctx context.Context, userID shared.UserID, ids []shared.SessionID) {
+	for _, id := range ids {
+		s.d.Events.Publish(ctx, shared.SessionRevoked{SessionID: id, UserID: userID})
+	}
 }
 
 // tokensFor pairs a refresh token of session with a new access token.
