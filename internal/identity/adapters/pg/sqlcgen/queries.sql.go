@@ -274,6 +274,67 @@ func (q *Queries) RevokeSession(ctx context.Context, arg RevokeSessionParams) er
 	return err
 }
 
+const revokeUserSession = `-- name: RevokeUserSession :execrows
+UPDATE sessions
+SET revoked_at = $1, revoke_reason = $2
+WHERE id = $3 AND user_id = $4 AND revoked_at IS NULL
+`
+
+type RevokeUserSessionParams struct {
+	RevokedAt pgtype.Timestamptz
+	Reason    pgtype.Text
+	ID        pgtype.UUID
+	UserID    pgtype.UUID
+}
+
+// Revokes one active Sesión of a Usuario; 0 rows if it was already revoked.
+func (q *Queries) RevokeUserSession(ctx context.Context, arg RevokeUserSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeUserSession,
+		arg.RevokedAt,
+		arg.Reason,
+		arg.ID,
+		arg.UserID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const revokeUserSessions = `-- name: RevokeUserSessions :many
+UPDATE sessions
+SET revoked_at = $1, revoke_reason = $2
+WHERE user_id = $3 AND revoked_at IS NULL
+RETURNING id
+`
+
+type RevokeUserSessionsParams struct {
+	RevokedAt pgtype.Timestamptz
+	Reason    pgtype.Text
+	UserID    pgtype.UUID
+}
+
+// Revokes every active Sesión of a Usuario and returns the ones it revoked.
+func (q *Queries) RevokeUserSessions(ctx context.Context, arg RevokeUserSessionsParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, revokeUserSessions, arg.RevokedAt, arg.Reason, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const usernameExists = `-- name: UsernameExists :one
 SELECT EXISTS (SELECT 1 FROM users WHERE username = $1)
 `

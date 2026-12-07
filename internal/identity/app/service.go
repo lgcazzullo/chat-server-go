@@ -244,6 +244,36 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (Tokens, err
 	return s.tokensFor(session, plainNext, now)
 }
 
+// Logout revokes the Sesión p acts through, so its refresh token stops
+// working. p's access token is still accepted until it expires (ADR-0004).
+// Logging out of an already revoked Sesión succeeds and changes nothing, so
+// SessionRevoked is published once per Sesión.
+func (s *Service) Logout(ctx context.Context, p Principal) error {
+	revoked, err := s.d.Sessions.Revoke(ctx, p.UserID, p.SessionID, s.d.Clock.Now(), domain.RevokeReasonLogout)
+	if err != nil {
+		return err
+	}
+	if revoked {
+		s.d.Events.Publish(ctx, shared.SessionRevoked{SessionID: p.SessionID, UserID: p.UserID})
+	}
+	return nil
+}
+
+// LogoutAll revokes every Sesión of the Usuario p acts for, p's own included.
+// Their access tokens are still accepted until they expire (ADR-0004). Each
+// Sesión it revokes publishes its own SessionRevoked; those already revoked
+// were published when they were.
+func (s *Service) LogoutAll(ctx context.Context, p Principal) error {
+	revoked, err := s.d.Sessions.RevokeAll(ctx, p.UserID, s.d.Clock.Now(), domain.RevokeReasonLogoutAll)
+	if err != nil {
+		return err
+	}
+	for _, id := range revoked {
+		s.d.Events.Publish(ctx, shared.SessionRevoked{SessionID: id, UserID: p.UserID})
+	}
+	return nil
+}
+
 // tokensFor pairs a refresh token of session with a new access token.
 func (s *Service) tokensFor(session domain.Session, plainRefresh string, now time.Time) (Tokens, error) {
 	access, err := s.d.AccessTokens.Issue(session.UserID, session.ID, now.Add(domain.AccessTokenTTL))

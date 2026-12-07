@@ -68,3 +68,16 @@ WHERE token_hash = sqlc.arg(token_hash);
 UPDATE sessions
 SET revoked_at = sqlc.arg(revoked_at), revoke_reason = sqlc.arg(reason)
 WHERE id = sqlc.arg(id) AND revoked_at IS NULL;
+
+-- name: RevokeUserSession :execrows
+-- Revokes one active Sesión of a Usuario; 0 rows if it was already revoked.
+UPDATE sessions
+SET revoked_at = sqlc.arg(revoked_at), revoke_reason = sqlc.arg(reason)
+WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND revoked_at IS NULL;
+
+-- name: RevokeUserSessions :many
+-- Revokes every active Sesión of a Usuario and returns the ones it revoked.
+UPDATE sessions
+SET revoked_at = sqlc.arg(revoked_at), revoke_reason = sqlc.arg(reason)
+WHERE user_id = sqlc.arg(user_id) AND revoked_at IS NULL
+RETURNING id;

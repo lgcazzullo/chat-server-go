@@ -41,6 +41,12 @@ type SessionRepository interface {
 	// RefreshToken.Redeemable rejects, or no token with that hash, returns
 	// domain.ErrInvalidRefreshToken.
 	Rotate(ctx context.Context, presented domain.TokenHash, now time.Time, next func(domain.Session) (domain.RefreshToken, error)) (domain.Session, error)
+	// Revoke revokes Sesión id of userID with reason. It reports revoked=false,
+	// and changes nothing, if that Sesión was already revoked or is not userID's.
+	Revoke(ctx context.Context, userID shared.UserID, id shared.SessionID, now time.Time, reason string) (revoked bool, err error)
+	// RevokeAll revokes every active Sesión of userID with reason and returns
+	// the ones it revoked; Sesiones already revoked are left as they were.
+	RevokeAll(ctx context.Context, userID shared.UserID, now time.Time, reason string) ([]shared.SessionID, error)
 }
 
 type PasswordHasher interface {

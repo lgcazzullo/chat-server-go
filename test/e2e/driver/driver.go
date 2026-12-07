@@ -170,6 +170,18 @@ func (u *User) Refresh() {
 	u.Session = next
 }
 
+// Logout ends the Sesión the Usuario acts through.
+func (u *User) Logout() {
+	u.d.t.Helper()
+	u.d.API.Logout(u.Session.AccessToken).ExpectStatus(http.StatusNoContent)
+}
+
+// LogoutAll ends every Sesión of the Usuario, this one included.
+func (u *User) LogoutAll() {
+	u.d.t.Helper()
+	u.d.API.LogoutAll(u.Session.AccessToken).ExpectStatus(http.StatusNoContent)
+}
+
 // Me returns the Usuario's own profile.
 func (u *User) Me() Profile {
 	u.d.t.Helper()
@@ -213,6 +225,32 @@ func (a API) Login(email, password string) *e2e.Response {
 func (a API) Refresh(refreshToken string) *e2e.Response {
 	a.t.Helper()
 	return a.h.Post("/auth/refresh", map[string]string{"refresh_token": refreshToken})
+}
+
+// Logout calls POST /auth/logout with accessToken as Bearer.
+func (a API) Logout(accessToken string) *e2e.Response {
+	a.t.Helper()
+	return a.LogoutWithAuthorization("Bearer " + accessToken)
+}
+
+// LogoutWithAuthorization calls POST /auth/logout with authorization as the
+// verbatim Authorization header; empty sends none.
+func (a API) LogoutWithAuthorization(authorization string) *e2e.Response {
+	a.t.Helper()
+	return a.h.PostWithAuthorization("/auth/logout", authorization)
+}
+
+// LogoutAll calls POST /auth/logout-all with accessToken as Bearer.
+func (a API) LogoutAll(accessToken string) *e2e.Response {
+	a.t.Helper()
+	return a.LogoutAllWithAuthorization("Bearer " + accessToken)
+}
+
+// LogoutAllWithAuthorization calls POST /auth/logout-all with authorization
+// as the verbatim Authorization header; empty sends none.
+func (a API) LogoutAllWithAuthorization(authorization string) *e2e.Response {
+	a.t.Helper()
+	return a.h.PostWithAuthorization("/auth/logout-all", authorization)
 }
 
 // Me calls GET /me with accessToken as Bearer.

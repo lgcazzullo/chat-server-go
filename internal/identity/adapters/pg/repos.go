@@ -199,7 +199,7 @@ func (r *SessionRepository) Rotate(ctx context.Context, presented domain.TokenHa
 			return q.RevokeSession(ctx, sqlcgen.RevokeSessionParams{
 				ID:        sessionIDParam(session.ID),
 				RevokedAt: timeParam(now),
-				Reason:    pgtype.Text{String: domain.RevokeReasonRefreshReuse, Valid: true},
+				Reason:    textParam(domain.RevokeReasonRefreshReuse),
 			})
 		case err != nil:
 			return err
@@ -222,6 +222,35 @@ func (r *SessionRepository) Rotate(ctx context.Context, presented domain.TokenHa
 		return session, domain.ErrRefreshTokenReused
 	}
 	return session, nil
+}
+
+func (r *SessionRepository) Revoke(ctx context.Context, userID shared.UserID, id shared.SessionID, now time.Time, reason string) (bool, error) {
+	n, err := sqlcgen.New(r.pool).RevokeUserSession(ctx, sqlcgen.RevokeUserSessionParams{
+		RevokedAt: timeParam(now),
+		Reason:    textParam(reason),
+		ID:        sessionIDParam(id),
+		UserID:    userIDParam(userID),
+	})
+	if err != nil {
+		return false, fmt.Errorf("pg: revoke session: %w", err)
+	}
+	return n > 0, nil
+}
+
+func (r *SessionRepository) RevokeAll(ctx context.Context, userID shared.UserID, now time.Time, reason string) ([]shared.SessionID, error) {
+	rows, err := sqlcgen.New(r.pool).RevokeUserSessions(ctx, sqlcgen.RevokeUserSessionsParams{
+		RevokedAt: timeParam(now),
+		Reason:    textParam(reason),
+		UserID:    userIDParam(userID),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("pg: revoke all sessions: %w", err)
+	}
+	ids := make([]shared.SessionID, len(rows))
+	for i, row := range rows {
+		ids[i] = shared.SessionID(row.Bytes)
+	}
+	return ids, nil
 }
 
 func insertRefreshToken(ctx context.Context, q *sqlcgen.Queries, t domain.RefreshToken) error {
@@ -266,6 +295,8 @@ func optionalTimeValue(t pgtype.Timestamptz) *time.Time {
 func userIDParam(id shared.UserID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
 
 func sessionIDParam(id shared.SessionID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
+
+func textParam(s string) pgtype.Text { return pgtype.Text{String: s, Valid: true} }
 
 func timeParam(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
 
