@@ -17,6 +17,7 @@ var client = &http.Client{Timeout: 10 * time.Second}
 type Response struct {
 	t      *testing.T
 	Status int
+	Header http.Header
 	Body   []byte
 }
 
@@ -49,6 +50,23 @@ func (h *H) PostJSONWithAuthorization(path, authorization string, body any) *Res
 		h.t.Fatalf("POST %s: encode body: %v", path, err)
 	}
 	return h.postRaw(path, authorization, payload)
+}
+
+// PostForwardedFor issues a raw POST with body encoded as JSON, as if a
+// proxy forwarded it for forwardedFor (the X-Forwarded-For header).
+func (h *H) PostForwardedFor(path, forwardedFor string, body any) *Response {
+	h.t.Helper()
+	payload, err := json.Marshal(body)
+	if err != nil {
+		h.t.Fatalf("POST %s: encode body: %v", path, err)
+	}
+	req, err := http.NewRequest(http.MethodPost, h.baseURL+path, bytes.NewReader(payload))
+	if err != nil {
+		h.t.Fatalf("POST %s: %v", path, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-For", forwardedFor)
+	return h.do(req)
 }
 
 // PostRaw issues a POST with body sent verbatim as JSON, for contract tests
@@ -102,7 +120,7 @@ func (h *H) do(req *http.Request) *Response {
 	if err != nil {
 		h.t.Fatalf("%s %s: read body: %v", req.Method, req.URL.Path, err)
 	}
-	return &Response{t: h.t, Status: res.StatusCode, Body: body}
+	return &Response{t: h.t, Status: res.StatusCode, Header: res.Header, Body: body}
 }
 
 func (r *Response) ExpectStatus(want int) {

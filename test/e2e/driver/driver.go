@@ -27,10 +27,10 @@ type Driver struct {
 	API API
 }
 
-// New starts a fresh, isolated server for the test.
-func New(t *testing.T) *Driver {
+// New starts a fresh, isolated server for the test, built with opts.
+func New(t *testing.T, opts ...e2e.Option) *Driver {
 	t.Helper()
-	h := e2e.New(t)
+	h := e2e.New(t, opts...)
 	return &Driver{t: t, H: h, API: API{t: t, h: h}}
 }
 
@@ -289,6 +289,12 @@ func (a API) ResendVerification(email string) *e2e.Response {
 func (a API) Login(email, password string) *e2e.Response {
 	a.t.Helper()
 	return a.h.Post("/auth/login", map[string]string{"email": email, "password": password})
+}
+
+// LoginForwardedFor logs in as if through a proxy, for the client at forwardedFor.
+func (a API) LoginForwardedFor(forwardedFor, email, password string) *e2e.Response {
+	a.t.Helper()
+	return a.h.PostForwardedFor("/auth/login", forwardedFor, map[string]string{"email": email, "password": password})
 }
 
 func (a API) Refresh(refreshToken string) *e2e.Response {

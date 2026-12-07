@@ -5,6 +5,7 @@ package bootstrap
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"runtime"
@@ -15,8 +16,10 @@ import (
 	identityhttp "github.com/luiscazzullo/chat-server/internal/identity/adapters/http"
 	identitymail "github.com/luiscazzullo/chat-server/internal/identity/adapters/mail"
 	identitypg "github.com/luiscazzullo/chat-server/internal/identity/adapters/pg"
+	identityratelimit "github.com/luiscazzullo/chat-server/internal/identity/adapters/ratelimit"
 	identity "github.com/luiscazzullo/chat-server/internal/identity/app"
 	"github.com/luiscazzullo/chat-server/internal/platform/argon2id"
+	"github.com/luiscazzullo/chat-server/internal/platform/config"
 	"github.com/luiscazzullo/chat-server/internal/platform/httpx"
 	"github.com/luiscazzullo/chat-server/internal/platform/jwt"
 	"github.com/luiscazzullo/chat-server/internal/shared"
@@ -26,6 +29,12 @@ import (
 type Options struct {
 	Clock  shared.Clock
 	Mailer identity.Mailer
+	// RateLimiter defaults to NewRateLimiter with the default rate limits.
+	RateLimiter identity.RateLimiter
+	// TrustedProxies are the IPs and CIDRs of the reverse proxies whose
+	// X-Forwarded-For names the client. None by default: the client is the
+	// connection's peer.
+	TrustedProxies []string
 	// Events carries the events features publish. It is the concrete
 	// in-memory bus, not the EventPublisher port, because subscribers (tests
 	// today, Mensajería later) need Subscribe (ADR-0010).
@@ -39,10 +48,19 @@ func (o Options) withDefaults() Options {
 	if o.Mailer == nil {
 		o.Mailer = identitymail.LogMailer{}
 	}
+	if o.RateLimiter == nil {
+		o.RateLimiter = NewRateLimiter(config.DefaultRateLimitPerIP, config.DefaultRateLimitPerEmail)
+	}
 	if o.Events == nil {
 		o.Events = shared.NewInMemoryEventBus()
 	}
 	return o
+}
+
+// NewRateLimiter is the v1, in-memory RateLimiter (ADR-0010), capping the
+// rate-limited Identity flows per client IP and per normalized email.
+func NewRateLimiter(perIP, perEmail config.RateLimit) identity.RateLimiter {
+	return identityratelimit.New(perIP, perEmail)
 }
 
 // Secrets are the configuration values that have no default.
@@ -68,6 +86,7 @@ func New(pool *pgxpool.Pool, secrets Secrets, opts Options) (http.Handler, error
 		Hasher:       argon2id.New(argon2id.DefaultParams, runtime.GOMAXPROCS(0)),
 		AccessTokens: accessTokens,
 		Mailer:       opts.Mailer,
+		RateLimiter:  opts.RateLimiter,
 		Events:       opts.Events,
 		Clock:        opts.Clock,
 		IDs:          shared.UUIDv7Generator{},
@@ -78,6 +97,12 @@ func New(pool *pgxpool.Pool, secrets Secrets, opts Options) (http.Handler, error
 
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
+	// The client IP, which rate limits count against, is the connection's
+	// peer unless that is a trusted proxy: trusting X-Forwarded-For from
+	// anyone would let a client pick it.
+	if err := r.SetTrustedProxies(opts.TrustedProxies); err != nil {
+		return nil, fmt.Errorf("bootstrap: trusted proxies: %w", err)
+	}
 	r.Use(gin.Recovery(), httpx.LimitBody(httpx.MaxBodyBytes))
 
 	r.NoRoute(func(c *gin.Context) { httpx.WriteError(c, httpx.ErrNotFound) })

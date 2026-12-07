@@ -24,6 +24,7 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"github.com/luiscazzullo/chat-server/internal/bootstrap"
+	"github.com/luiscazzullo/chat-server/internal/platform/config"
 	"github.com/luiscazzullo/chat-server/internal/platform/db"
 	"github.com/luiscazzullo/chat-server/internal/shared"
 )
@@ -102,11 +103,45 @@ type H struct {
 	Events  *EventRecorder
 }
 
+// RateLimit allows Limit attempts per Window.
+type RateLimit = config.RateLimit
+
+// Unlimited is a rate limit high enough that no test reaches it: the one
+// tests get unless they ask for another, and the one a rate limit test gives
+// the scope it is not about.
+var Unlimited = RateLimit{Limit: 1 << 30, Window: time.Minute}
+
+type settings struct {
+	perIP, perEmail RateLimit
+	trustedProxies  []string
+}
+
+// Option changes how New builds the server.
+type Option func(*settings)
+
+// WithRateLimits builds the server with the real, in-memory rate limiter
+// capping attempts at perIP per client IP and perEmail per email, instead
+// of Unlimited for both. Every request of a test comes from the same IP.
+func WithRateLimits(perIP, perEmail RateLimit) Option {
+	return func(s *settings) { s.perIP, s.perEmail = perIP, perEmail }
+}
+
+// WithTrustedProxies builds the server trusting the X-Forwarded-For header
+// from peers within cidrs. Tests connect from loopback.
+func WithTrustedProxies(cidrs ...string) Option {
+	return func(s *settings) { s.trustedProxies = cidrs }
+}
+
 // New gives the test its own database (cloned from the template) and server,
-// with a FakeClock and a FakeMailer in place of the real ones, and an
-// EventRecorder subscribed to its event bus.
-func New(t *testing.T) *H {
+// with a FakeClock and a FakeMailer in place of the real ones, an
+// EventRecorder subscribed to its event bus, and Unlimited rate limits
+// unless opts say otherwise.
+func New(t *testing.T, opts ...Option) *H {
 	t.Helper()
+	set := settings{perIP: Unlimited, perEmail: Unlimited}
+	for _, o := range opts {
+		o(&set)
+	}
 	ctx := context.Background()
 
 	name := "chat_e2e_" + randomSuffix()
@@ -130,7 +165,13 @@ func New(t *testing.T) *H {
 	bus := shared.NewInMemoryEventBus()
 	events := &EventRecorder{}
 	events.Record(t, bus)
-	handler, err := bootstrap.New(pool, bootstrap.Secrets{JWTSecret: []byte(jwtSecret)}, bootstrap.Options{Clock: clock, Mailer: mailer, Events: bus})
+	handler, err := bootstrap.New(pool, bootstrap.Secrets{JWTSecret: []byte(jwtSecret)}, bootstrap.Options{
+		Clock:          clock,
+		Mailer:         mailer,
+		Events:         bus,
+		RateLimiter:    bootstrap.NewRateLimiter(set.perIP, set.perEmail),
+		TrustedProxies: set.trustedProxies,
+	})
 	if err != nil {
 		t.Fatalf("e2e: build server: %v", err)
 	}

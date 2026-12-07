@@ -102,3 +102,43 @@ type Mail struct {
 type Mailer interface {
 	Send(ctx context.Context, m Mail) error
 }
+
+// RateLimitScope is what an attempt is counted against.
+type RateLimitScope string
+
+const (
+	RateLimitByIP    RateLimitScope = "ip"
+	RateLimitByEmail RateLimitScope = "email"
+)
+
+// RateLimitAction is a flow whose attempts are rate limited. Each one has
+// its own quotas.
+type RateLimitAction string
+
+const (
+	RateLimitRegister           RateLimitAction = "register"
+	RateLimitLogin              RateLimitAction = "login"
+	RateLimitResendVerification RateLimitAction = "resend_verification"
+	RateLimitForgotPassword     RateLimitAction = "forgot_password"
+	RateLimitResetPassword      RateLimitAction = "reset_password"
+)
+
+// RateLimitKey names one quota: the attempts at Action by one client IP or
+// one normalized email, as Scope says.
+type RateLimitKey struct {
+	Action RateLimitAction
+	Scope  RateLimitScope
+	Value  string
+}
+
+// RateLimiter caps attempts per key within a window, each Scope with its own
+// threshold (ADR-0005). The v1 implementation is in-memory (ADR-0010).
+type RateLimiter interface {
+	// Allow counts one attempt at now against every key, if each one still
+	// has quota, and reports ok. Otherwise it counts none and returns how
+	// long until all of them have quota again.
+	Allow(now time.Time, keys ...RateLimitKey) (retryAfter time.Duration, ok bool)
+	// Refund takes back one attempt Allow counted against each key, if its
+	// window is still open at now: for attempts that turned out not to count.
+	Refund(now time.Time, keys ...RateLimitKey)
+}
