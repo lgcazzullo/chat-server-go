@@ -25,6 +25,7 @@ import (
 
 	"github.com/luiscazzullo/chat-server/internal/bootstrap"
 	"github.com/luiscazzullo/chat-server/internal/platform/db"
+	"github.com/luiscazzullo/chat-server/internal/shared"
 )
 
 // suite is the per-process state set up by Run.
@@ -98,10 +99,12 @@ type H struct {
 	pool    *pgxpool.Pool
 	Clock   *FakeClock
 	Mailer  *FakeMailer
+	Events  *EventRecorder
 }
 
 // New gives the test its own database (cloned from the template) and server,
-// with a FakeClock and a FakeMailer in place of the real ones.
+// with a FakeClock and a FakeMailer in place of the real ones, and an
+// EventRecorder subscribed to its event bus.
 func New(t *testing.T) *H {
 	t.Helper()
 	ctx := context.Background()
@@ -124,14 +127,17 @@ func New(t *testing.T) *H {
 
 	clock := NewFakeClock(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
 	mailer := NewFakeMailer()
-	handler, err := bootstrap.New(pool, bootstrap.Secrets{JWTSecret: []byte(jwtSecret)}, bootstrap.Options{Clock: clock, Mailer: mailer})
+	bus := shared.NewInMemoryEventBus()
+	events := &EventRecorder{}
+	events.Record(t, bus)
+	handler, err := bootstrap.New(pool, bootstrap.Secrets{JWTSecret: []byte(jwtSecret)}, bootstrap.Options{Clock: clock, Mailer: mailer, Events: bus})
 	if err != nil {
 		t.Fatalf("e2e: build server: %v", err)
 	}
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close) // registered last, so it runs before the pool closes
 
-	return &H{t: t, baseURL: srv.URL, dbName: name, pool: pool, Clock: clock, Mailer: mailer}
+	return &H{t: t, baseURL: srv.URL, dbName: name, pool: pool, Clock: clock, Mailer: mailer, Events: events}
 }
 
 func createDatabase(ctx context.Context, name, template string) error {

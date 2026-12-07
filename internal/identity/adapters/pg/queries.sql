@@ -48,3 +48,23 @@ VALUES ($1, $2, $3);
 -- name: InsertRefreshToken :exec
 INSERT INTO refresh_tokens (token_hash, session_id, issued_at, expires_at)
 VALUES ($1, $2, $3, $4);
+
+-- name: LockRefreshToken :one
+-- Locks the token and its Sesión until the transaction ends, so concurrent
+-- redemptions of one token, or of one Sesión's tokens, run one at a time.
+SELECT rt.session_id, rt.issued_at, rt.expires_at, rt.used_at,
+       s.user_id, s.created_at AS session_created_at, s.revoked_at
+FROM refresh_tokens rt
+JOIN sessions s ON s.id = rt.session_id
+WHERE rt.token_hash = $1
+FOR UPDATE;
+
+-- name: MarkRefreshTokenUsed :exec
+UPDATE refresh_tokens
+SET used_at = sqlc.arg(used_at)
+WHERE token_hash = sqlc.arg(token_hash);
+
+-- name: RevokeSession :exec
+UPDATE sessions
+SET revoked_at = sqlc.arg(revoked_at), revoke_reason = sqlc.arg(reason)
+WHERE id = sqlc.arg(id) AND revoked_at IS NULL;

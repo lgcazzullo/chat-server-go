@@ -66,17 +66,19 @@ func (d *Driver) Login(email, password string) *User {
 	d.t.Helper()
 	res := d.API.Login(email, password)
 	res.ExpectStatus(http.StatusOK)
+	return &User{d: d, Email: email, Password: password, Session: d.decodeSession(res)}
+}
+
+// decodeSession reads the token pair that login and refresh answer with.
+func (d *Driver) decodeSession(res *e2e.Response) Session {
+	d.t.Helper()
 	var body struct {
 		AccessToken  string `json:"access_token"`
 		RefreshToken string `json:"refresh_token"`
 		SessionID    string `json:"session_id"`
 	}
 	decode(d.t, res, &body)
-	return &User{d: d, Email: email, Password: password, Session: Session{
-		ID:           body.SessionID,
-		AccessToken:  body.AccessToken,
-		RefreshToken: body.RefreshToken,
-	}}
+	return Session{ID: body.SessionID, AccessToken: body.AccessToken, RefreshToken: body.RefreshToken}
 }
 
 // LatestVerificationToken returns the token of the latest verification mail
@@ -100,6 +102,21 @@ func (d *Driver) VerificationTokens(email string) []string {
 // someone tried to register with it.
 func (d *Driver) ReceivedRegistrationNotice(email string) bool {
 	return len(d.H.Mailer.Of(email, e2e.MailRegistrationAttempt)) > 0
+}
+
+// RevokedSession is a SessionRevoked event as the test sees it.
+type RevokedSession struct {
+	SessionID string
+	UserID    string
+}
+
+// RevokedSessions returns every Sesión revocation the server published, oldest first.
+func (d *Driver) RevokedSessions() []RevokedSession {
+	var out []RevokedSession
+	for _, e := range d.H.Events.SessionsRevoked() {
+		out = append(out, RevokedSession{SessionID: e.SessionID.String(), UserID: e.UserID.String()})
+	}
+	return out
 }
 
 // Session is what a login hands the client.
@@ -128,6 +145,19 @@ type Profile struct {
 func (u *User) Login() *User {
 	u.d.t.Helper()
 	return u.d.Login(u.Email, u.Password)
+}
+
+// Refresh redeems the Sesión's refresh token and replaces both tokens with
+// the new pair, failing the test if the Sesión ID changes.
+func (u *User) Refresh() {
+	u.d.t.Helper()
+	res := u.d.API.Refresh(u.Session.RefreshToken)
+	res.ExpectStatus(http.StatusOK)
+	next := u.d.decodeSession(res)
+	if next.ID != u.Session.ID {
+		u.d.t.Fatalf("refresh moved the Sesión from %s to %s", u.Session.ID, next.ID)
+	}
+	u.Session = next
 }
 
 // Me returns the Usuario's own profile.
@@ -168,6 +198,11 @@ func (a API) ResendVerification(email string) *e2e.Response {
 func (a API) Login(email, password string) *e2e.Response {
 	a.t.Helper()
 	return a.h.Post("/auth/login", map[string]string{"email": email, "password": password})
+}
+
+func (a API) Refresh(refreshToken string) *e2e.Response {
+	a.t.Helper()
+	return a.h.Post("/auth/refresh", map[string]string{"refresh_token": refreshToken})
 }
 
 // Me calls GET /me with accessToken as Bearer.

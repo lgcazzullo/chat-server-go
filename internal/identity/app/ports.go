@@ -34,6 +34,13 @@ type OneTimeTokenRepository interface {
 type SessionRepository interface {
 	// Create stores a new Sesión together with its first refresh token, atomically.
 	Create(ctx context.Context, s domain.Session, refresh domain.RefreshToken) error
+	// Rotate redeems the refresh token with hash presented: it marks it used
+	// and stores the token next builds for its Sesión, atomically, and returns
+	// the Sesión. If the token was already used, it revokes the Sesión instead
+	// and returns it with domain.ErrRefreshTokenReused. Any other token that
+	// RefreshToken.Redeemable rejects, or no token with that hash, returns
+	// domain.ErrInvalidRefreshToken.
+	Rotate(ctx context.Context, presented domain.TokenHash, now time.Time, next func(domain.Session) (domain.RefreshToken, error)) (domain.Session, error)
 }
 
 type PasswordHasher interface {

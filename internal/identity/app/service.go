@@ -19,6 +19,7 @@ type Deps struct {
 	Hasher       PasswordHasher
 	AccessTokens AccessTokenIssuer
 	Mailer       Mailer
+	Events       shared.EventPublisher
 	Clock        shared.Clock
 	IDs          shared.IDGenerator
 }
@@ -216,9 +217,38 @@ func (s *Service) Login(ctx context.Context, rawEmail, password string) (Tokens,
 	if err := s.d.Sessions.Create(ctx, session, refresh); err != nil {
 		return Tokens{}, err
 	}
-	access, err := s.d.AccessTokens.Issue(user.ID, session.ID, now.Add(domain.AccessTokenTTL))
+	return s.tokensFor(session, plainRefresh, now)
+}
+
+// Refresh redeems a refresh token for a new pair in the same Sesión. The
+// redeemed token stops working (rotation, ADR-0004). Presenting it again
+// revokes the whole Sesión and publishes SessionRevoked; the caller only sees
+// domain.ErrInvalidRefreshToken, like for any other unusable token.
+func (s *Service) Refresh(ctx context.Context, refreshToken string) (Tokens, error) {
+	if refreshToken == "" {
+		return Tokens{}, domain.ErrInvalidRefreshToken
+	}
+	now := s.d.Clock.Now()
+	var plainNext string
+	session, err := s.d.Sessions.Rotate(ctx, domain.HashToken(refreshToken), now, func(session domain.Session) (domain.RefreshToken, error) {
+		plain, next, err := domain.NewRefreshToken(session.ID, now)
+		plainNext = plain
+		return next, err
+	})
+	if errors.Is(err, domain.ErrRefreshTokenReused) {
+		s.d.Events.Publish(ctx, shared.SessionRevoked{SessionID: session.ID, UserID: session.UserID})
+	}
 	if err != nil {
-		return Tokens{}, fmt.Errorf("login: issue access token: %w", err)
+		return Tokens{}, err
+	}
+	return s.tokensFor(session, plainNext, now)
+}
+
+// tokensFor pairs a refresh token of session with a new access token.
+func (s *Service) tokensFor(session domain.Session, plainRefresh string, now time.Time) (Tokens, error) {
+	access, err := s.d.AccessTokens.Issue(session.UserID, session.ID, now.Add(domain.AccessTokenTTL))
+	if err != nil {
+		return Tokens{}, fmt.Errorf("identity: issue access token: %w", err)
 	}
 	return Tokens{AccessToken: access, RefreshToken: plainRefresh, ExpiresIn: domain.AccessTokenTTL, SessionID: session.ID}, nil
 }

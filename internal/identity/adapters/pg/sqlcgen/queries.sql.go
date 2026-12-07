@@ -179,6 +179,42 @@ func (q *Queries) InsertRefreshToken(ctx context.Context, arg InsertRefreshToken
 	return err
 }
 
+const lockRefreshToken = `-- name: LockRefreshToken :one
+SELECT rt.session_id, rt.issued_at, rt.expires_at, rt.used_at,
+       s.user_id, s.created_at AS session_created_at, s.revoked_at
+FROM refresh_tokens rt
+JOIN sessions s ON s.id = rt.session_id
+WHERE rt.token_hash = $1
+FOR UPDATE
+`
+
+type LockRefreshTokenRow struct {
+	SessionID        pgtype.UUID
+	IssuedAt         pgtype.Timestamptz
+	ExpiresAt        pgtype.Timestamptz
+	UsedAt           pgtype.Timestamptz
+	UserID           pgtype.UUID
+	SessionCreatedAt pgtype.Timestamptz
+	RevokedAt        pgtype.Timestamptz
+}
+
+// Locks the token and its Sesión until the transaction ends, so concurrent
+// redemptions of one token, or of one Sesión's tokens, run one at a time.
+func (q *Queries) LockRefreshToken(ctx context.Context, tokenHash []byte) (LockRefreshTokenRow, error) {
+	row := q.db.QueryRow(ctx, lockRefreshToken, tokenHash)
+	var i LockRefreshTokenRow
+	err := row.Scan(
+		&i.SessionID,
+		&i.IssuedAt,
+		&i.ExpiresAt,
+		&i.UsedAt,
+		&i.UserID,
+		&i.SessionCreatedAt,
+		&i.RevokedAt,
+	)
+	return i, err
+}
+
 const lockUser = `-- name: LockUser :exec
 SELECT 1 FROM users WHERE id = $1 FOR UPDATE
 `
@@ -202,6 +238,39 @@ type MarkEmailVerifiedParams struct {
 
 func (q *Queries) MarkEmailVerified(ctx context.Context, arg MarkEmailVerifiedParams) error {
 	_, err := q.db.Exec(ctx, markEmailVerified, arg.VerifiedAt, arg.ID)
+	return err
+}
+
+const markRefreshTokenUsed = `-- name: MarkRefreshTokenUsed :exec
+UPDATE refresh_tokens
+SET used_at = $1
+WHERE token_hash = $2
+`
+
+type MarkRefreshTokenUsedParams struct {
+	UsedAt    pgtype.Timestamptz
+	TokenHash []byte
+}
+
+func (q *Queries) MarkRefreshTokenUsed(ctx context.Context, arg MarkRefreshTokenUsedParams) error {
+	_, err := q.db.Exec(ctx, markRefreshTokenUsed, arg.UsedAt, arg.TokenHash)
+	return err
+}
+
+const revokeSession = `-- name: RevokeSession :exec
+UPDATE sessions
+SET revoked_at = $1, revoke_reason = $2
+WHERE id = $3 AND revoked_at IS NULL
+`
+
+type RevokeSessionParams struct {
+	RevokedAt pgtype.Timestamptz
+	Reason    pgtype.Text
+	ID        pgtype.UUID
+}
+
+func (q *Queries) RevokeSession(ctx context.Context, arg RevokeSessionParams) error {
+	_, err := q.db.Exec(ctx, revokeSession, arg.RevokedAt, arg.Reason, arg.ID)
 	return err
 }
 

@@ -20,8 +20,9 @@ var (
 	errInvalidToken     = &httpx.Error{Status: http.StatusBadRequest, Code: "invalid_token", Message: "token is invalid, expired or already used"}
 	// One error for an unknown email, a wrong password and an unverified
 	// email, so a login cannot be used to enumerate emails (ADR-0005).
-	errInvalidCredentials = &httpx.Error{Status: http.StatusUnauthorized, Code: "invalid_credentials", Message: "email or password is incorrect"}
-	errUnauthorized       = &httpx.Error{Status: http.StatusUnauthorized, Code: "unauthorized", Message: "a valid bearer access token is required"}
+	errInvalidCredentials  = &httpx.Error{Status: http.StatusUnauthorized, Code: "invalid_credentials", Message: "email or password is incorrect"}
+	errInvalidRefreshToken = &httpx.Error{Status: http.StatusUnauthorized, Code: "invalid_refresh_token", Message: "refresh token is invalid, expired, already used or revoked"}
+	errUnauthorized        = &httpx.Error{Status: http.StatusUnauthorized, Code: "unauthorized", Message: "a valid bearer access token is required"}
 )
 
 // accepted is the body of every 202, identical whether or not an email
@@ -38,6 +39,7 @@ func Register(r gin.IRouter, svc *app.Service) {
 	auth.POST("/verify-email", h.verifyEmail)
 	auth.POST("/resend-verification", h.resendVerification)
 	auth.POST("/login", h.login)
+	auth.POST("/refresh", h.refresh)
 
 	authed := r.Group("", h.requireBearer)
 	authed.GET("/me", h.me)
@@ -101,6 +103,26 @@ func (h handlers) login(c *gin.Context) {
 		writeError(c, err)
 		return
 	}
+	writeTokens(c, t)
+}
+
+func (h handlers) refresh(c *gin.Context) {
+	var body struct {
+		RefreshToken string `json:"refresh_token"`
+	}
+	if !bind(c, &body) {
+		return
+	}
+	t, err := h.svc.Refresh(c.Request.Context(), body.RefreshToken)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	writeTokens(c, t)
+}
+
+// writeTokens answers login and refresh, which share one response shape.
+func writeTokens(c *gin.Context, t app.Tokens) {
 	c.JSON(http.StatusOK, gin.H{
 		"access_token":  t.AccessToken,
 		"refresh_token": t.RefreshToken,
@@ -172,6 +194,8 @@ func writeError(c *gin.Context, err error) {
 		httpx.WriteError(c, errInvalidToken)
 	case errors.Is(err, domain.ErrInvalidCredentials):
 		httpx.WriteError(c, errInvalidCredentials)
+	case errors.Is(err, domain.ErrInvalidRefreshToken):
+		httpx.WriteError(c, errInvalidRefreshToken)
 	case errors.Is(err, domain.ErrUnauthenticated):
 		httpx.WriteError(c, errUnauthorized)
 	default:

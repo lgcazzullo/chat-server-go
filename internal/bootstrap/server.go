@@ -26,6 +26,10 @@ import (
 type Options struct {
 	Clock  shared.Clock
 	Mailer identity.Mailer
+	// Events carries the events features publish. It is the concrete
+	// in-memory bus, not the EventPublisher port, because subscribers (tests
+	// today, Mensajería later) need Subscribe (ADR-0010).
+	Events *shared.InMemoryEventBus
 }
 
 func (o Options) withDefaults() Options {
@@ -34,6 +38,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.Mailer == nil {
 		o.Mailer = identitymail.LogMailer{}
+	}
+	if o.Events == nil {
+		o.Events = shared.NewInMemoryEventBus()
 	}
 	return o
 }
@@ -61,6 +68,7 @@ func New(pool *pgxpool.Pool, secrets Secrets, opts Options) (http.Handler, error
 		Hasher:       argon2id.New(argon2id.DefaultParams, runtime.GOMAXPROCS(0)),
 		AccessTokens: accessTokens,
 		Mailer:       opts.Mailer,
+		Events:       opts.Events,
 		Clock:        opts.Clock,
 		IDs:          shared.UUIDv7Generator{},
 	})
