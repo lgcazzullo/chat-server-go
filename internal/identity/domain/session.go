@@ -49,19 +49,25 @@ func NewRefreshToken(sessionID shared.SessionID, now time.Time) (string, Refresh
 	}, nil
 }
 
-// RevokeReasonRefreshReuse records that a Sesión was revoked because one of
-// its refresh tokens was presented twice.
-const RevokeReasonRefreshReuse = "refresh_reuse"
+// RevokeReason records why a Sesión was revoked.
+type RevokeReason string
 
-// RevokeReasonLogout records that the Usuario closed the Sesión.
-const RevokeReasonLogout = "logout"
-
-// RevokeReasonLogoutAll records that the Usuario closed all its Sesiones at once.
-const RevokeReasonLogoutAll = "logout_all"
-
-// RevokeReasonPasswordChange records that the Usuario changed its password,
-// which ends all its Sesiones.
-const RevokeReasonPasswordChange = "password_change"
+const (
+	// RevokeReasonRefreshReuse records that one of the Sesión's refresh
+	// tokens was presented twice.
+	RevokeReasonRefreshReuse RevokeReason = "refresh_reuse"
+	// RevokeReasonLogout records that the Usuario closed the Sesión.
+	RevokeReasonLogout RevokeReason = "logout"
+	// RevokeReasonLogoutAll records that the Usuario closed all its Sesiones
+	// at once.
+	RevokeReasonLogoutAll RevokeReason = "logout_all"
+	// RevokeReasonPasswordChange records that the Usuario changed its
+	// password, which ends all its Sesiones.
+	RevokeReasonPasswordChange RevokeReason = "password_change"
+	// RevokeReasonPasswordReset records that the Usuario defined a new
+	// password through a Recuperación de password, which ends all its Sesiones.
+	RevokeReasonPasswordReset RevokeReason = "password_reset"
+)
 
 // Redeemable reports why t, a refresh token of s, cannot be exchanged for a
 // new pair at now, or nil if it can. A used token of an active Sesión is a

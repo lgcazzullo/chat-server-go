@@ -12,6 +12,7 @@ import (
 const (
 	MailVerifyEmail         = app.MailVerifyEmail
 	MailRegistrationAttempt = app.MailRegistrationAttempt
+	MailResetPassword       = app.MailResetPassword
 )
 
 // FakeMailer captures every mail by recipient instead of delivering it.

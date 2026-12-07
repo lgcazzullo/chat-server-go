@@ -31,6 +31,12 @@ type UserRepository interface {
 	// here, and not through SessionRepository, so that no Sesión outlives the
 	// password it was started with if one of the two writes fails.
 	ChangePassword(ctx context.Context, userID shared.UserID, currentHash, newHash string, now time.Time) ([]shared.SessionID, error)
+	// ResetPassword consumes the recovery token with hash, sets its owner's
+	// password hash to newHash, marks its email verified and revokes every
+	// active Sesión of it, atomically, returning the owner and the Sesiones
+	// it revoked. It returns domain.ErrInvalidToken, and changes nothing, if
+	// no unused, unexpired recovery token has that hash.
+	ResetPassword(ctx context.Context, hash domain.TokenHash, newHash string, now time.Time) (shared.UserID, []shared.SessionID, error)
 }
 
 type OneTimeTokenRepository interface {
@@ -50,10 +56,10 @@ type SessionRepository interface {
 	Rotate(ctx context.Context, presented domain.TokenHash, now time.Time, next func(domain.Session) (domain.RefreshToken, error)) (domain.Session, error)
 	// Revoke revokes Sesión id of userID with reason. It reports revoked=false,
 	// and changes nothing, if that Sesión was already revoked or is not userID's.
-	Revoke(ctx context.Context, userID shared.UserID, id shared.SessionID, now time.Time, reason string) (revoked bool, err error)
+	Revoke(ctx context.Context, userID shared.UserID, id shared.SessionID, now time.Time, reason domain.RevokeReason) (revoked bool, err error)
 	// RevokeAll revokes every active Sesión of userID with reason and returns
 	// the ones it revoked; Sesiones already revoked are left as they were.
-	RevokeAll(ctx context.Context, userID shared.UserID, now time.Time, reason string) ([]shared.SessionID, error)
+	RevokeAll(ctx context.Context, userID shared.UserID, now time.Time, reason domain.RevokeReason) ([]shared.SessionID, error)
 }
 
 type PasswordHasher interface {
@@ -76,6 +82,8 @@ const (
 	MailVerifyEmail MailKind = "verify_email"
 	// MailRegistrationAttempt warns an email's owner that someone tried to register with it.
 	MailRegistrationAttempt MailKind = "registration_attempt"
+	// MailResetPassword carries a token to define a new password (Recuperación de password).
+	MailResetPassword MailKind = "reset_password"
 )
 
 // Mail is what the server asks to deliver. Token is set only for kinds that carry one.

@@ -96,14 +96,7 @@ func (r *UserRepository) UsernameExists(ctx context.Context, username domain.Use
 func (r *UserRepository) VerifyEmail(ctx context.Context, hash domain.TokenHash, now time.Time) error {
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		q := sqlcgen.New(tx)
-		id, err := q.ConsumeOneTimeToken(ctx, sqlcgen.ConsumeOneTimeTokenParams{
-			Now:       timeParam(now),
-			TokenHash: hash[:],
-			Purpose:   string(domain.PurposeVerifyEmail),
-		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return domain.ErrInvalidToken
-		}
+		id, err := consumeOneTimeToken(ctx, q, hash, domain.PurposeVerifyEmail, now)
 		if err != nil {
 			return err
 		}
@@ -140,6 +133,37 @@ func (r *UserRepository) ChangePassword(ctx context.Context, userID shared.UserI
 		return nil, fmt.Errorf("pg: change password: %w", err)
 	}
 	return revoked, nil
+}
+
+func (r *UserRepository) ResetPassword(ctx context.Context, hash domain.TokenHash, newHash string, now time.Time) (shared.UserID, []shared.SessionID, error) {
+	var (
+		userID  shared.UserID
+		revoked []shared.SessionID
+	)
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		q := sqlcgen.New(tx)
+		id, err := consumeOneTimeToken(ctx, q, hash, domain.PurposeResetPassword, now)
+		if err != nil {
+			return err
+		}
+		userID = shared.UserID(id.Bytes)
+		// Completing a recovery proves control of the mailbox (spec story 37).
+		if err := q.MarkEmailVerified(ctx, sqlcgen.MarkEmailVerifiedParams{VerifiedAt: timeParam(now), ID: id}); err != nil {
+			return err
+		}
+		if err := q.SetPasswordHash(ctx, sqlcgen.SetPasswordHashParams{NewHash: newHash, ID: id}); err != nil {
+			return err
+		}
+		revoked, err = revokeUserSessions(ctx, q, userID, now, domain.RevokeReasonPasswordReset)
+		return err
+	})
+	switch {
+	case errors.Is(err, domain.ErrInvalidToken):
+		return shared.UserID{}, nil, err
+	case err != nil:
+		return shared.UserID{}, nil, fmt.Errorf("pg: reset password: %w", err)
+	}
+	return userID, revoked, nil
 }
 
 type OneTimeTokenRepository struct{ pool *pgxpool.Pool }
@@ -226,7 +250,7 @@ func (r *SessionRepository) Rotate(ctx context.Context, presented domain.TokenHa
 			return q.RevokeSession(ctx, sqlcgen.RevokeSessionParams{
 				ID:        sessionIDParam(session.ID),
 				RevokedAt: timeParam(now),
-				Reason:    textParam(domain.RevokeReasonRefreshReuse),
+				Reason:    reasonParam(domain.RevokeReasonRefreshReuse),
 			})
 		case err != nil:
 			return err
@@ -251,10 +275,10 @@ func (r *SessionRepository) Rotate(ctx context.Context, presented domain.TokenHa
 	return session, nil
 }
 
-func (r *SessionRepository) Revoke(ctx context.Context, userID shared.UserID, id shared.SessionID, now time.Time, reason string) (bool, error) {
+func (r *SessionRepository) Revoke(ctx context.Context, userID shared.UserID, id shared.SessionID, now time.Time, reason domain.RevokeReason) (bool, error) {
 	n, err := sqlcgen.New(r.pool).RevokeUserSession(ctx, sqlcgen.RevokeUserSessionParams{
 		RevokedAt: timeParam(now),
-		Reason:    textParam(reason),
+		Reason:    reasonParam(reason),
 		ID:        sessionIDParam(id),
 		UserID:    userIDParam(userID),
 	})
@@ -264,7 +288,7 @@ func (r *SessionRepository) Revoke(ctx context.Context, userID shared.UserID, id
 	return n > 0, nil
 }
 
-func (r *SessionRepository) RevokeAll(ctx context.Context, userID shared.UserID, now time.Time, reason string) ([]shared.SessionID, error) {
+func (r *SessionRepository) RevokeAll(ctx context.Context, userID shared.UserID, now time.Time, reason domain.RevokeReason) ([]shared.SessionID, error) {
 	ids, err := revokeUserSessions(ctx, sqlcgen.New(r.pool), userID, now, reason)
 	if err != nil {
 		return nil, fmt.Errorf("pg: revoke all sessions: %w", err)
@@ -274,10 +298,10 @@ func (r *SessionRepository) RevokeAll(ctx context.Context, userID shared.UserID,
 
 // revokeUserSessions revokes every active Sesión of userID and returns the
 // ones it revoked.
-func revokeUserSessions(ctx context.Context, q *sqlcgen.Queries, userID shared.UserID, now time.Time, reason string) ([]shared.SessionID, error) {
+func revokeUserSessions(ctx context.Context, q *sqlcgen.Queries, userID shared.UserID, now time.Time, reason domain.RevokeReason) ([]shared.SessionID, error) {
 	rows, err := q.RevokeUserSessions(ctx, sqlcgen.RevokeUserSessionsParams{
 		RevokedAt: timeParam(now),
-		Reason:    textParam(reason),
+		Reason:    reasonParam(reason),
 		UserID:    userIDParam(userID),
 	})
 	if err != nil {
@@ -288,6 +312,33 @@ func revokeUserSessions(ctx context.Context, q *sqlcgen.Queries, userID shared.U
 		ids[i] = shared.SessionID(row.Bytes)
 	}
 	return ids, nil
+}
+
+// consumeOneTimeToken marks the unused, unexpired token of purpose with hash
+// used and returns its owner, or domain.ErrInvalidToken if there is none. It
+// locks the owner's row first, like OneTimeTokenRepository.Replace, so the
+// two take their locks in the same order and cannot deadlock each other.
+func consumeOneTimeToken(ctx context.Context, q *sqlcgen.Queries, hash domain.TokenHash, purpose domain.TokenPurpose, now time.Time) (pgtype.UUID, error) {
+	owner, err := q.FindOneTimeTokenOwner(ctx, sqlcgen.FindOneTimeTokenOwnerParams{TokenHash: hash[:], Purpose: string(purpose)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return pgtype.UUID{}, domain.ErrInvalidToken
+	}
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+	if err := q.LockUser(ctx, owner); err != nil {
+		return pgtype.UUID{}, err
+	}
+	// Re-checked under the lock: the token may have been used or replaced meanwhile.
+	id, err := q.ConsumeOneTimeToken(ctx, sqlcgen.ConsumeOneTimeTokenParams{
+		Now:       timeParam(now),
+		TokenHash: hash[:],
+		Purpose:   string(purpose),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return pgtype.UUID{}, domain.ErrInvalidToken
+	}
+	return id, err
 }
 
 func insertRefreshToken(ctx context.Context, q *sqlcgen.Queries, t domain.RefreshToken) error {
@@ -333,7 +384,9 @@ func userIDParam(id shared.UserID) pgtype.UUID { return pgtype.UUID{Bytes: id, V
 
 func sessionIDParam(id shared.SessionID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
 
-func textParam(s string) pgtype.Text { return pgtype.Text{String: s, Valid: true} }
+func reasonParam(r domain.RevokeReason) pgtype.Text {
+	return pgtype.Text{String: string(r), Valid: true}
+}
 
 func timeParam(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
 

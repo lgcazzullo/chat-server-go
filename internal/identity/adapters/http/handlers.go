@@ -40,6 +40,8 @@ func Register(r gin.IRouter, svc *app.Service) {
 	auth.POST("/resend-verification", h.resendVerification)
 	auth.POST("/login", h.login)
 	auth.POST("/refresh", h.refresh)
+	auth.POST("/forgot-password", h.forgotPassword)
+	auth.POST("/reset-password", h.resetPassword)
 
 	authed := r.Group("", h.requireBearer)
 	authed.GET("/me", h.me)
@@ -91,6 +93,35 @@ func (h handlers) resendVerification(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusAccepted, accepted)
+}
+
+func (h handlers) forgotPassword(c *gin.Context) {
+	var body struct {
+		Email string `json:"email"`
+	}
+	if !bind(c, &body) {
+		return
+	}
+	if err := h.svc.ForgotPassword(c.Request.Context(), body.Email); err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusAccepted, accepted)
+}
+
+func (h handlers) resetPassword(c *gin.Context) {
+	var body struct {
+		Token       string `json:"token"`
+		NewPassword string `json:"new_password"`
+	}
+	if !bind(c, &body) {
+		return
+	}
+	if err := h.svc.ResetPassword(c.Request.Context(), body.Token, body.NewPassword); err != nil {
+		writeError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 func (h handlers) login(c *gin.Context) {

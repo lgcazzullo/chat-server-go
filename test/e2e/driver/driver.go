@@ -98,6 +98,36 @@ func (d *Driver) VerificationTokens(email string) []string {
 	return d.H.Mailer.Tokens(email, e2e.MailVerifyEmail)
 }
 
+// ForgotPassword asks for a recovery mail.
+func (d *Driver) ForgotPassword(email string) {
+	d.t.Helper()
+	d.API.ForgotPassword(email).ExpectStatus(http.StatusAccepted)
+}
+
+// ResetFromMail defines newPassword with the token of the latest recovery
+// mail sent to email.
+func (d *Driver) ResetFromMail(email, newPassword string) {
+	d.t.Helper()
+	d.API.ResetPassword(d.LatestRecoveryToken(email), newPassword).ExpectStatus(http.StatusNoContent)
+}
+
+// LatestRecoveryToken returns the token of the latest recovery mail sent to
+// email, failing the test if there is none.
+func (d *Driver) LatestRecoveryToken(email string) string {
+	d.t.Helper()
+	tokens := d.RecoveryTokens(email)
+	if len(tokens) == 0 {
+		d.t.Fatalf("no recovery mail was sent to %s", email)
+	}
+	return tokens[len(tokens)-1]
+}
+
+// RecoveryTokens returns the tokens of every recovery mail sent to email,
+// oldest first.
+func (d *Driver) RecoveryTokens(email string) []string {
+	return d.H.Mailer.Tokens(email, e2e.MailResetPassword)
+}
+
 // ReceivedRegistrationNotice reports whether email's owner was warned that
 // someone tried to register with it.
 func (d *Driver) ReceivedRegistrationNotice(email string) bool {
@@ -234,6 +264,16 @@ func (a API) Login(email, password string) *e2e.Response {
 func (a API) Refresh(refreshToken string) *e2e.Response {
 	a.t.Helper()
 	return a.h.Post("/auth/refresh", map[string]string{"refresh_token": refreshToken})
+}
+
+func (a API) ForgotPassword(email string) *e2e.Response {
+	a.t.Helper()
+	return a.h.Post("/auth/forgot-password", map[string]string{"email": email})
+}
+
+func (a API) ResetPassword(token, newPassword string) *e2e.Response {
+	a.t.Helper()
+	return a.h.Post("/auth/reset-password", map[string]string{"token": token, "new_password": newPassword})
 }
 
 // Logout calls POST /auth/logout with accessToken as Bearer.

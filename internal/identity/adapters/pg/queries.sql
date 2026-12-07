@@ -28,6 +28,11 @@ WHERE user_id = $1 AND purpose = $2;
 INSERT INTO one_time_tokens (token_hash, user_id, purpose, expires_at)
 VALUES ($1, $2, $3, $4);
 
+-- name: FindOneTimeTokenOwner :one
+-- Unlocked: only says whose user row to lock before consuming the token.
+SELECT user_id FROM one_time_tokens
+WHERE token_hash = sqlc.arg(token_hash) AND purpose = sqlc.arg(purpose);
+
 -- name: ConsumeOneTimeToken :one
 UPDATE one_time_tokens
 SET used_at = sqlc.arg(now)
@@ -88,3 +93,10 @@ RETURNING id;
 UPDATE users
 SET password_hash = sqlc.arg(new_hash)
 WHERE id = sqlc.arg(id) AND password_hash = sqlc.arg(current_hash);
+
+-- name: SetPasswordHash :exec
+-- Sets a Usuario's password hash whatever it was, for a recovery, which does
+-- not know the current password.
+UPDATE users
+SET password_hash = sqlc.arg(new_hash)
+WHERE id = sqlc.arg(id);

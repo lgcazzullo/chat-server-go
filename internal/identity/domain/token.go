@@ -14,10 +14,14 @@ import (
 // the live ones of the same purpose for the same Usuario.
 type TokenPurpose string
 
-const PurposeVerifyEmail TokenPurpose = "verify_email"
+const (
+	PurposeVerifyEmail   TokenPurpose = "verify_email"
+	PurposeResetPassword TokenPurpose = "reset_password"
+)
 
 var tokenTTL = map[TokenPurpose]time.Duration{
-	PurposeVerifyEmail: 24 * time.Hour,
+	PurposeVerifyEmail:   24 * time.Hour,
+	PurposeResetPassword: time.Hour,
 }
 
 // TokenHash is the SHA-256 of a token: the only form ever persisted.

@@ -93,6 +93,24 @@ func (q *Queries) DeleteOneTimeTokens(ctx context.Context, arg DeleteOneTimeToke
 	return err
 }
 
+const findOneTimeTokenOwner = `-- name: FindOneTimeTokenOwner :one
+SELECT user_id FROM one_time_tokens
+WHERE token_hash = $1 AND purpose = $2
+`
+
+type FindOneTimeTokenOwnerParams struct {
+	TokenHash []byte
+	Purpose   string
+}
+
+// Unlocked: only says whose user row to lock before consuming the token.
+func (q *Queries) FindOneTimeTokenOwner(ctx context.Context, arg FindOneTimeTokenOwnerParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, findOneTimeTokenOwner, arg.TokenHash, arg.Purpose)
+	var user_id pgtype.UUID
+	err := row.Scan(&user_id)
+	return user_id, err
+}
+
 const findUserByEmail = `-- name: FindUserByEmail :one
 SELECT id, email, username, password_hash, email_verified_at, status, created_at
 FROM users
@@ -355,6 +373,24 @@ func (q *Queries) RevokeUserSessions(ctx context.Context, arg RevokeUserSessions
 		return nil, err
 	}
 	return items, nil
+}
+
+const setPasswordHash = `-- name: SetPasswordHash :exec
+UPDATE users
+SET password_hash = $1
+WHERE id = $2
+`
+
+type SetPasswordHashParams struct {
+	NewHash string
+	ID      pgtype.UUID
+}
+
+// Sets a Usuario's password hash whatever it was, for a recovery, which does
+// not know the current password.
+func (q *Queries) SetPasswordHash(ctx context.Context, arg SetPasswordHashParams) error {
+	_, err := q.db.Exec(ctx, setPasswordHash, arg.NewHash, arg.ID)
+	return err
 }
 
 const usernameExists = `-- name: UsernameExists :one
