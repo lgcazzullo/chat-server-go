@@ -274,6 +274,40 @@ func (s *Service) LogoutAll(ctx context.Context, p Principal) error {
 	return nil
 }
 
+// ChangePassword replaces the password of the Usuario p acts for, who must
+// present the current one, and revokes all its Sesiones, p's own included
+// (ADR-0004), publishing SessionRevoked for each. Access tokens are still
+// accepted until they expire. A wrong current password fails with
+// domain.ErrInvalidCredentials, as does losing a race with a concurrent change.
+func (s *Service) ChangePassword(ctx context.Context, p Principal, currentPassword, newPassword string) error {
+	if err := domain.ValidatePassword(newPassword); err != nil {
+		return domain.FieldErrors{"new_password": err.Error()}
+	}
+	user, err := s.GetMe(ctx, p)
+	if err != nil {
+		return err
+	}
+	ok, err := s.d.Hasher.Verify(ctx, user.PasswordHash, currentPassword)
+	if err != nil {
+		return fmt.Errorf("change password: verify password: %w", err)
+	}
+	if !ok {
+		return domain.ErrInvalidCredentials
+	}
+	hash, err := s.d.Hasher.Hash(ctx, newPassword)
+	if err != nil {
+		return fmt.Errorf("change password: hash password: %w", err)
+	}
+	revoked, err := s.d.Users.ChangePassword(ctx, user.ID, user.PasswordHash, hash, s.d.Clock.Now())
+	if err != nil {
+		return err
+	}
+	for _, id := range revoked {
+		s.d.Events.Publish(ctx, shared.SessionRevoked{SessionID: id, UserID: user.ID})
+	}
+	return nil
+}
+
 // tokensFor pairs a refresh token of session with a new access token.
 func (s *Service) tokensFor(session domain.Session, plainRefresh string, now time.Time) (Tokens, error) {
 	access, err := s.d.AccessTokens.Issue(session.UserID, session.ID, now.Add(domain.AccessTokenTTL))

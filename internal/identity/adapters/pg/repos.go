@@ -115,6 +115,33 @@ func (r *UserRepository) VerifyEmail(ctx context.Context, hash domain.TokenHash,
 	return err
 }
 
+func (r *UserRepository) ChangePassword(ctx context.Context, userID shared.UserID, currentHash, newHash string, now time.Time) ([]shared.SessionID, error) {
+	var revoked []shared.SessionID
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		q := sqlcgen.New(tx)
+		n, err := q.ReplacePasswordHash(ctx, sqlcgen.ReplacePasswordHashParams{
+			NewHash:     newHash,
+			ID:          userIDParam(userID),
+			CurrentHash: currentHash,
+		})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return domain.ErrInvalidCredentials
+		}
+		revoked, err = revokeUserSessions(ctx, q, userID, now, domain.RevokeReasonPasswordChange)
+		return err
+	})
+	switch {
+	case errors.Is(err, domain.ErrInvalidCredentials):
+		return nil, err
+	case err != nil:
+		return nil, fmt.Errorf("pg: change password: %w", err)
+	}
+	return revoked, nil
+}
+
 type OneTimeTokenRepository struct{ pool *pgxpool.Pool }
 
 func NewOneTimeTokenRepository(pool *pgxpool.Pool) *OneTimeTokenRepository {
@@ -238,13 +265,23 @@ func (r *SessionRepository) Revoke(ctx context.Context, userID shared.UserID, id
 }
 
 func (r *SessionRepository) RevokeAll(ctx context.Context, userID shared.UserID, now time.Time, reason string) ([]shared.SessionID, error) {
-	rows, err := sqlcgen.New(r.pool).RevokeUserSessions(ctx, sqlcgen.RevokeUserSessionsParams{
+	ids, err := revokeUserSessions(ctx, sqlcgen.New(r.pool), userID, now, reason)
+	if err != nil {
+		return nil, fmt.Errorf("pg: revoke all sessions: %w", err)
+	}
+	return ids, nil
+}
+
+// revokeUserSessions revokes every active Sesión of userID and returns the
+// ones it revoked.
+func revokeUserSessions(ctx context.Context, q *sqlcgen.Queries, userID shared.UserID, now time.Time, reason string) ([]shared.SessionID, error) {
+	rows, err := q.RevokeUserSessions(ctx, sqlcgen.RevokeUserSessionsParams{
 		RevokedAt: timeParam(now),
 		Reason:    textParam(reason),
 		UserID:    userIDParam(userID),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("pg: revoke all sessions: %w", err)
+		return nil, err
 	}
 	ids := make([]shared.SessionID, len(rows))
 	for i, row := range rows {

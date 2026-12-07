@@ -257,6 +257,28 @@ func (q *Queries) MarkRefreshTokenUsed(ctx context.Context, arg MarkRefreshToken
 	return err
 }
 
+const replacePasswordHash = `-- name: ReplacePasswordHash :execrows
+UPDATE users
+SET password_hash = $1
+WHERE id = $2 AND password_hash = $3
+`
+
+type ReplacePasswordHashParams struct {
+	NewHash     string
+	ID          pgtype.UUID
+	CurrentHash string
+}
+
+// Sets a Usuario's password hash only if it is still current: 0 rows if a
+// concurrent change already replaced it.
+func (q *Queries) ReplacePasswordHash(ctx context.Context, arg ReplacePasswordHashParams) (int64, error) {
+	result, err := q.db.Exec(ctx, replacePasswordHash, arg.NewHash, arg.ID, arg.CurrentHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const revokeSession = `-- name: RevokeSession :exec
 UPDATE sessions
 SET revoked_at = $1, revoke_reason = $2

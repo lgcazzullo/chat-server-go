@@ -81,3 +81,10 @@ UPDATE sessions
 SET revoked_at = sqlc.arg(revoked_at), revoke_reason = sqlc.arg(reason)
 WHERE user_id = sqlc.arg(user_id) AND revoked_at IS NULL
 RETURNING id;
+
+-- name: ReplacePasswordHash :execrows
+-- Sets a Usuario's password hash only if it is still current: 0 rows if a
+-- concurrent change already replaced it.
+UPDATE users
+SET password_hash = sqlc.arg(new_hash)
+WHERE id = sqlc.arg(id) AND password_hash = sqlc.arg(current_hash);

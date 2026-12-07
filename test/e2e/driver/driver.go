@@ -182,6 +182,15 @@ func (u *User) LogoutAll() {
 	u.d.API.LogoutAll(u.Session.AccessToken).ExpectStatus(http.StatusNoContent)
 }
 
+// ChangePassword replaces the Usuario's password, presenting the current one.
+// It ends every Sesión of the Usuario, this one included, so the User keeps
+// its now unusable Session; Login starts a new one with the new password.
+func (u *User) ChangePassword(newPassword string) {
+	u.d.t.Helper()
+	u.d.API.ChangePassword(u.Session.AccessToken, u.Password, newPassword).ExpectStatus(http.StatusNoContent)
+	u.Password = newPassword
+}
+
 // Me returns the Usuario's own profile.
 func (u *User) Me() Profile {
 	u.d.t.Helper()
@@ -251,6 +260,22 @@ func (a API) LogoutAll(accessToken string) *e2e.Response {
 func (a API) LogoutAllWithAuthorization(authorization string) *e2e.Response {
 	a.t.Helper()
 	return a.h.PostWithAuthorization("/auth/logout-all", authorization)
+}
+
+// ChangePassword calls POST /auth/change-password with accessToken as Bearer.
+func (a API) ChangePassword(accessToken, currentPassword, newPassword string) *e2e.Response {
+	a.t.Helper()
+	return a.ChangePasswordWithAuthorization("Bearer "+accessToken, currentPassword, newPassword)
+}
+
+// ChangePasswordWithAuthorization calls POST /auth/change-password with
+// authorization as the verbatim Authorization header; empty sends none.
+func (a API) ChangePasswordWithAuthorization(authorization, currentPassword, newPassword string) *e2e.Response {
+	a.t.Helper()
+	return a.h.PostJSONWithAuthorization("/auth/change-password", authorization, map[string]string{
+		"current_password": currentPassword,
+		"new_password":     newPassword,
+	})
 }
 
 // Me calls GET /me with accessToken as Bearer.

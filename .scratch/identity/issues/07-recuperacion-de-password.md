@@ -13,3 +13,11 @@
 - [ ] Después del reset, los refresh de todas las Sesiones previas → 401 `invalid_refresh_token`, y se publica `SessionRevoked` por cada una.
 - [ ] Un Usuario registrado sin verificar que completa el reset puede iniciar Sesión.
 - [ ] El driver e2e expone `ForgotPassword`, `ResetFromMail`.
+
+## Comments
+
+**Sugerencias desde el ticket 06** (no son requisitos; confirmar al implementar):
+
+- Atomicidad del reset: consumir el token, verificar el email, reemplazar el hash y revocar todas las Sesiones en una sola transacción. Hacerlo con un `UserRepository.ResetPassword` que comparta con `UserRepository.ChangePassword` (ticket 06) un helper interno en `adapters/pg`. No introducir una abstracción de transacción en `app` para dos casos de uso.
+- `revoke_reason` propio, `password_reset`, distinto de `password_change`, para distinguir en `sessions` un cambio voluntario de una recuperación.
+- Los `revoke_reason` ya son cinco strings sin tipo (`refresh_reuse`, `logout`, `logout_all`, `password_change`, `password_reset`). Convertirlos en un tipo `RevokeReason` en `domain`.

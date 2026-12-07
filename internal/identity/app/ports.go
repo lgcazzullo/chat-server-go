@@ -24,6 +24,13 @@ type UserRepository interface {
 	// owner's email verified, atomically. It returns domain.ErrInvalidToken if
 	// no unused, unexpired verification token has that hash.
 	VerifyEmail(ctx context.Context, hash domain.TokenHash, now time.Time) error
+	// ChangePassword replaces userID's password hash currentHash with newHash
+	// and revokes every active Sesión of userID, atomically, returning the
+	// Sesiones it revoked. It returns domain.ErrInvalidCredentials, and
+	// changes nothing, if currentHash is no longer userID's hash. It revokes
+	// here, and not through SessionRepository, so that no Sesión outlives the
+	// password it was started with if one of the two writes fails.
+	ChangePassword(ctx context.Context, userID shared.UserID, currentHash, newHash string, now time.Time) ([]shared.SessionID, error)
 }
 
 type OneTimeTokenRepository interface {

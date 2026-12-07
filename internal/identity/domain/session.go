@@ -59,6 +59,10 @@ const RevokeReasonLogout = "logout"
 // RevokeReasonLogoutAll records that the Usuario closed all its Sesiones at once.
 const RevokeReasonLogoutAll = "logout_all"
 
+// RevokeReasonPasswordChange records that the Usuario changed its password,
+// which ends all its Sesiones.
+const RevokeReasonPasswordChange = "password_change"
+
 // Redeemable reports why t, a refresh token of s, cannot be exchanged for a
 // new pair at now, or nil if it can. A used token of an active Sesión is a
 // reuse (ErrRefreshTokenReused); once the Sesión is revoked, every token of it
