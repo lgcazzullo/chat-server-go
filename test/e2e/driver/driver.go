@@ -465,6 +465,19 @@ func (a API) RejectFriendRequest(accessToken, requestID string) *e2e.Response {
 	return a.h.PostWithAuthorization("/friend-requests/"+url.PathEscape(requestID)+"/reject", "Bearer "+accessToken)
 }
 
+// Cancel cancels r, a Solicitud u sent, failing the test unless the server
+// answers 204. It works whether r is pending or was rejected in silence.
+func (u *User) Cancel(r FriendRequest) {
+	u.d.t.Helper()
+	u.d.API.CancelFriendRequest(u.Session.AccessToken, r.ID).ExpectStatus(http.StatusNoContent)
+}
+
+// CancelFriendRequest calls DELETE /friend-requests/:id with accessToken as Bearer.
+func (a API) CancelFriendRequest(accessToken, requestID string) *e2e.Response {
+	a.t.Helper()
+	return a.h.DeleteWithAuthorization("/friend-requests/"+url.PathEscape(requestID), "Bearer "+accessToken)
+}
+
 // Page is one page of a list, newest first. NextCursor is empty on the last page.
 type Page[T any] struct {
 	Items      []T

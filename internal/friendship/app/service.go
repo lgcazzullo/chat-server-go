@@ -107,13 +107,9 @@ func (s *Service) AcceptRequest(ctx context.Context, me shared.UserID, rawID str
 	}
 	var formed domain.Friendship
 	err = s.d.Repo.InPair(ctx, found.Pair(), func(tx PairTx) error {
-		// Read again under the lock: it may have been closed meanwhile.
-		req, ok, err := tx.FindRequest(ctx, found.ID)
+		req, err := findAgain(ctx, tx, found.ID)
 		if err != nil {
 			return err
-		}
-		if !ok {
-			return domain.ErrRequestNotFound
 		}
 		if formed, err = req.Accept(me, s.d.Clock.Now()); err != nil {
 			return err
@@ -140,13 +136,9 @@ func (s *Service) RejectRequest(ctx context.Context, me shared.UserID, rawID str
 		return err
 	}
 	return s.d.Repo.InPair(ctx, found.Pair(), func(tx PairTx) error {
-		// Read again under the lock: it may have changed meanwhile.
-		req, ok, err := tx.FindRequest(ctx, found.ID)
+		req, err := findAgain(ctx, tx, found.ID)
 		if err != nil {
 			return err
-		}
-		if !ok {
-			return domain.ErrRequestNotFound
 		}
 		if _, err := req.Reject(me); err != nil {
 			return err
@@ -155,11 +147,44 @@ func (s *Service) RejectRequest(ctx context.Context, me shared.UserID, rawID str
 	})
 }
 
-// findReceived reads, without the lock, the open Solicitud whose ID is rawID
-// to learn its pair, since the lock is per pair. It returns
-// domain.ErrRequestNotFound if rawID is malformed or names no open Solicitud
-// sent to me; the caller must read it again inside InPair.
+// CancelRequest cancels, on behalf of me, the Solicitud whose ID is rawID,
+// which closes it, so I may request again (spec stories 14 and 15). Its
+// recipient may have rejected it: to me it is pending all the same. It
+// returns domain.ErrRequestNotFound, alike, if rawID is malformed or names
+// no open Solicitud or one I did not send.
+func (s *Service) CancelRequest(ctx context.Context, me shared.UserID, rawID string) error {
+	found, err := s.findSent(ctx, me, rawID)
+	if err != nil {
+		return err
+	}
+	return s.d.Repo.InPair(ctx, found.Pair(), func(tx PairTx) error {
+		req, err := findAgain(ctx, tx, found.ID)
+		if err != nil {
+			return err
+		}
+		if err := req.Cancel(me); err != nil {
+			return err
+		}
+		return tx.DeleteRequest(ctx, req.ID)
+	})
+}
+
+// findSent is findOpen for a Solicitud I sent.
+func (s *Service) findSent(ctx context.Context, me shared.UserID, rawID string) (domain.FriendRequest, error) {
+	return s.findOpen(ctx, rawID, func(r domain.FriendRequest) bool { return r.SenderID == me })
+}
+
+// findReceived is findOpen for a Solicitud sent to me.
 func (s *Service) findReceived(ctx context.Context, me shared.UserID, rawID string) (domain.FriendRequest, error) {
+	return s.findOpen(ctx, rawID, func(r domain.FriendRequest) bool { return r.RecipientID == me })
+}
+
+// findOpen reads, without the lock, the open Solicitud whose ID is rawID to
+// learn its pair, since the lock is per pair. It returns
+// domain.ErrRequestNotFound if rawID is malformed or names no open Solicitud
+// that wanted accepts; the caller must read it again inside InPair,
+// with findAgain.
+func (s *Service) findOpen(ctx context.Context, rawID string, wanted func(domain.FriendRequest) bool) (domain.FriendRequest, error) {
 	id, err := domain.ParseRequestID(rawID)
 	if err != nil {
 		return domain.FriendRequest{}, err
@@ -168,8 +193,22 @@ func (s *Service) findReceived(ctx context.Context, me shared.UserID, rawID stri
 	if err != nil {
 		return domain.FriendRequest{}, err
 	}
-	if !ok || found.RecipientID != me {
+	if !ok || !wanted(found) {
 		return domain.FriendRequest{}, domain.ErrRequestNotFound
 	}
 	return found, nil
+}
+
+// findAgain reads the open Solicitud id under the pair's lock, since it may
+// have been closed or changed since findOpen read it. It returns
+// domain.ErrRequestNotFound if it is no longer open.
+func findAgain(ctx context.Context, tx PairTx, id domain.RequestID) (domain.FriendRequest, error) {
+	req, ok, err := tx.FindRequest(ctx, id)
+	if err != nil {
+		return domain.FriendRequest{}, err
+	}
+	if !ok {
+		return domain.FriendRequest{}, domain.ErrRequestNotFound
+	}
+	return req, nil
 }
