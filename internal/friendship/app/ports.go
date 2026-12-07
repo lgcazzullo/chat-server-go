@@ -41,6 +41,8 @@ type PairTx interface {
 	CreateRequest(ctx context.Context, r domain.FriendRequest) error
 	// DeleteRequest closes the open Solicitud id.
 	DeleteRequest(ctx context.Context, id domain.RequestID) error
+	// RejectRequest marks the open Solicitud id rejected; it stays open.
+	RejectRequest(ctx context.Context, id domain.RequestID) error
 	// AreFriends reports whether the locked pair is an Amistad.
 	AreFriends(ctx context.Context) (bool, error)
 	// CreateFriendship stores a new Amistad.

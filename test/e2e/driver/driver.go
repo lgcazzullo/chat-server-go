@@ -452,6 +452,19 @@ func (a API) AcceptFriendRequest(accessToken, requestID string) *e2e.Response {
 	return a.h.PostWithAuthorization("/friend-requests/"+url.PathEscape(requestID)+"/accept", "Bearer "+accessToken)
 }
 
+// Reject rejects r, a Solicitud sent to u, failing the test unless the
+// server answers 204. Its sender is never told (Rechazo silencioso).
+func (u *User) Reject(r FriendRequest) {
+	u.d.t.Helper()
+	u.d.API.RejectFriendRequest(u.Session.AccessToken, r.ID).ExpectStatus(http.StatusNoContent)
+}
+
+// RejectFriendRequest calls POST /friend-requests/:id/reject with accessToken as Bearer.
+func (a API) RejectFriendRequest(accessToken, requestID string) *e2e.Response {
+	a.t.Helper()
+	return a.h.PostWithAuthorization("/friend-requests/"+url.PathEscape(requestID)+"/reject", "Bearer "+accessToken)
+}
+
 // Page is one page of a list, newest first. NextCursor is empty on the last page.
 type Page[T any] struct {
 	Items      []T

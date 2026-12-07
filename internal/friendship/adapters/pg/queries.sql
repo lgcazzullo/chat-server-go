@@ -22,6 +22,9 @@ WHERE id = $1;
 -- name: DeleteFriendRequest :exec
 DELETE FROM friend_requests WHERE id = $1;
 
+-- name: RejectFriendRequest :exec
+UPDATE friend_requests SET status = 'rejected' WHERE id = $1;
+
 -- name: InsertFriendship :exec
 INSERT INTO friendships (user_a, user_b, created_at)
 VALUES ($1, $2, $3);
