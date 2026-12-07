@@ -11,7 +11,7 @@ Run everything through the `Makefile` (`make help` lists the targets). The `Make
 | `make generate` | Regenerate sqlc code (`internal/identity/adapters/pg/sqlcgen`) after editing migrations or `queries.sql`. Never hand-edit `sqlcgen/`. |
 | `make test` | Run every test (arch + e2e). |
 | `make test-arch` | Architecture rule tests only (fast, no database). |
-| `make test-e2e` | E2E suite. Starts Postgres with testcontainers (needs Docker), or uses `E2E_DATABASE_URL` if set, e.g. `make test-e2e E2E_DATABASE_URL='postgres:///postgres?host=/var/run/postgresql'`. |
+| `make test-e2e` | E2E suite. Starts Postgres with testcontainers (needs Docker), or uses `E2E_DATABASE_URL` if set, e.g. `make test-e2e E2E_DATABASE_URL='postgres:///postgres?host=/var/run/postgresql'`. Runs at most `TEST_PARALLEL` (default 4) tests at once, so the per-test servers' argon2id hashing does not exhaust memory; also applies to `make test` and `make check`. |
 | `make fmt` / `make vet` / `make tidy` | gofmt, go vet, go mod tidy. |
 | `make check` | Fail on unformatted code or stale/hand-edited `sqlcgen/` (`make check-generated`), then vet and run every test. Run before committing; CI runs it on every push and PR. |
 | `make tools` | Install the sqlc version pinned in the `Makefile` (`SQLC_VERSION`). |

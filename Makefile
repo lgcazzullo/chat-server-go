@@ -14,6 +14,12 @@ export HTTP_ADDR DATABASE_URL JWT_SECRET
 # instead of starting a testcontainers one. Exported to `go test` when set.
 export E2E_DATABASE_URL
 
+# How many tests of one package run at once. Each e2e test starts its own
+# server, and each server hashes up to GOMAXPROCS argon2id passwords at once
+# (19 MiB each), so without a cap the suite can exhaust a small machine's
+# memory and requests time out. Override with `make test TEST_PARALLEL=8`.
+TEST_PARALLEL ?= 4
+
 .PHONY: help
 help: ## List the available targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -62,7 +68,7 @@ tools: ## Install the pinned sqlc
 
 .PHONY: test
 test: ## Run every test (arch + e2e)
-	go test ./... -count=1
+	go test ./... -count=1 -parallel $(TEST_PARALLEL)
 
 .PHONY: test-arch
 test-arch: ## Run the architecture rules tests
@@ -70,7 +76,7 @@ test-arch: ## Run the architecture rules tests
 
 .PHONY: test-e2e
 test-e2e: ## Run the e2e suite (testcontainers, or E2E_DATABASE_URL if set)
-	go test ./test/e2e/... -count=1
+	go test ./test/e2e/... -count=1 -parallel $(TEST_PARALLEL)
 
 .PHONY: fmt
 fmt: ## Format the code with gofmt
@@ -89,7 +95,7 @@ check: ## Fail on unformatted code or stale sqlc code, then vet and run every te
 	@out=$$(gofmt -l cmd internal test); test -z "$$out" || { echo "gofmt needed:"; echo "$$out"; exit 1; }
 	$(MAKE) --no-print-directory check-generated
 	go vet ./...
-	go test ./... -count=1
+	go test ./... -count=1 -parallel $(TEST_PARALLEL)
 
 .PHONY: clean
 clean: ## Remove build output
