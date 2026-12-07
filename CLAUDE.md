@@ -22,7 +22,7 @@ Run everything through the `Makefile` (`make help` lists the targets). The `Make
 
 ### Issue tracker
 
-Issues and specs live as local markdown files under `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
+Issues and specs live as local markdown files under `.scratch/<feature-slug>/`. Before starting or closing a ticket, read `docs/agents/issue-tracker.md`: closing one means ticking its checklist and adding an `**Implementado.**` block.
 
 ### Triage labels
 
