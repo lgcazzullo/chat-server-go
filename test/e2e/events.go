@@ -36,3 +36,10 @@ func (r *EventRecorder) SessionsRevoked() []shared.SessionRevoked {
 	}
 	return out
 }
+
+// Count returns how many events were published so far, of any kind.
+func (r *EventRecorder) Count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.events)
+}

@@ -37,6 +37,9 @@ UPDATE friend_requests SET status = 'rejected' WHERE id = $1;
 INSERT INTO friendships (user_a, user_b, created_at)
 VALUES ($1, $2, $3);
 
+-- name: DeleteFriendship :execrows
+DELETE FROM friendships WHERE user_a = $1 AND user_b = $2;
+
 -- name: FriendshipExists :one
 SELECT EXISTS (SELECT 1 FROM friendships WHERE user_a = $1 AND user_b = $2);
 

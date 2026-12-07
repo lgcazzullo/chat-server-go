@@ -15,6 +15,9 @@ var (
 	ErrRequestNotFound = errors.New("friend request not found")
 	// ErrAlreadyFriends is a Solicitud to someone who is already a friend.
 	ErrAlreadyFriends = errors.New("already friends")
+	// ErrFriendNotFound is an Unfriend with someone who is not a friend of
+	// the acting Usuario, whether or not they exist.
+	ErrFriendNotFound = errors.New("friend not found")
 )
 
 // Pair is two distinct Usuarios in canonical order (A < B, as Postgres orders

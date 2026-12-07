@@ -50,6 +50,9 @@ type PairTx interface {
 	AreFriends(ctx context.Context) (bool, error)
 	// CreateFriendship stores a new Amistad.
 	CreateFriendship(ctx context.Context, f domain.Friendship) error
+	// DeleteFriendship ends the locked pair's Amistad, reporting whether
+	// there was one.
+	DeleteFriendship(ctx context.Context) (bool, error)
 }
 
 // PublicProfile is what any Usuario may see of another.
