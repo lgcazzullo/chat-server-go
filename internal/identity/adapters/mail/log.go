@@ -1,5 +1,6 @@
-// Package mail holds the v1 Mailer: it writes each mail to the log instead of
-// delivering it, since a real email provider is out of scope.
+// Package mail holds the v1 Mailers. A real email provider is out of scope, so
+// none delivers: LogMailer, the default, writes each mail to the log, and
+// FileMailer writes each to a file in a directory.
 package mail
 
 import (
