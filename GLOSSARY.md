@@ -40,6 +40,14 @@ _Avoid_: Contacto, follow, conexión
 Pedido de un Usuario a otro para formar una Amistad; puede estar pendiente, aceptada, rechazada o cancelada.
 _Avoid_: Invitación, friend request
 
+**Solicitud cruzada**:
+Solicitud de amistad dirigida a un Usuario que ya tenía una Solicitud abierta, pendiente o rechazada, hacia quien la envía; forma la Amistad al instante.
+_Avoid_: Solicitud mutua, match
+
+**Rechazo silencioso**:
+Rechazo de una Solicitud de amistad que nunca se le revela a quien la envió: para esa persona la Solicitud sigue pendiente hasta que la cancele.
+_Avoid_: Ignorar, ghosting
+
 **Unfriend**:
 Fin de una Amistad por decisión de cualquiera de las dos partes.
 _Avoid_: Eliminar contacto, bloquear
