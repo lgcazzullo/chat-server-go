@@ -69,6 +69,17 @@ func (d *Driver) Login(email, password string) *User {
 	return &User{d: d, Email: email, Password: password, Session: d.decodeSession(res)}
 }
 
+// TryLogin attempts a login and reports whether it succeeded, without
+// failing the test when it does not: for races where either outcome is valid.
+func (d *Driver) TryLogin(email, password string) (*User, bool) {
+	d.t.Helper()
+	res := d.API.Login(email, password)
+	if res.Status != http.StatusOK {
+		return nil, false
+	}
+	return &User{d: d, Email: email, Password: password, Session: d.decodeSession(res)}, true
+}
+
 // decodeSession reads the token pair that login and refresh answer with.
 func (d *Driver) decodeSession(res *e2e.Response) Session {
 	d.t.Helper()

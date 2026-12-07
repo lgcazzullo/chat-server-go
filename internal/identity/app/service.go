@@ -244,7 +244,7 @@ func (s *Service) Login(ctx context.Context, rawEmail, password string) (Tokens,
 	if err != nil {
 		return Tokens{}, err
 	}
-	if err := s.d.Sessions.Create(ctx, session, refresh); err != nil {
+	if err := s.d.Sessions.Create(ctx, session, refresh, user.PasswordHash); err != nil {
 		return Tokens{}, err
 	}
 	return s.tokensFor(session, plainRefresh, now)

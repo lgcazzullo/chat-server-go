@@ -35,7 +35,11 @@
 - Forgot-password manda el mail a cualquier Usuario existente, verificado o no (historia 37). No invalida el token de verificación: cada propósito se reemplaza por separado.
 - Si el mail falla, forgot-password igual responde 202 (best effort, como en la verificación).
 - **Abierto (anti-enumeración por tiempo):** el cuerpo y el status son idénticos, pero un email existente cuesta más (transacción y envío del mail sincrónico) que uno inexistente. Pasa lo mismo en `resend-verification`. La spec sólo pide igualar el tiempo en el login. Con un proveedor de mail real convendría enviar de forma asincrónica o igualar los tiempos. Queda para decidir, quizás junto con el ticket 09.
-- **Preexistente, sin tocar:** un login que verificó la password vieja justo antes del commit del reset puede crear una Sesión después de la revocación. La ventana es mínima y pasa lo mismo en `ChangePassword`.
+- **Carrera login / cambio de password (corregida, también afecta al ticket 06):** un login que verificaba la password vieja mientras un reset o un cambio hacía commit creaba una Sesión que la revocación no veía, con un refresh válido por 30 días.
+  - `SessionRepository.Create` recibe ahora el hash que verificó el login. Antes de insertar, toma `FOR SHARE` la fila del Usuario sólo si ese hash sigue siendo el suyo (query nueva `LockUserWithPasswordHash`). Si no lo es, responde `invalid_credentials`.
+  - Si el reset o el cambio hace commit primero, el login falla. Si el login toma el lock primero, el `UPDATE users` espera y la revocación posterior incluye la Sesión nueva.
+  - `FOR SHARE` no serializa logins concurrentes entre sí.
+  - Tests en `test/e2e/password_race_test.go`: 20 logins concurrentes con el reset y con el cambio. Fallaban en todas las corridas antes de la corrección. Driver: `Driver.TryLogin`.
 - Tests en `test/e2e/password_recovery_test.go`. Además de los criterios, cubren:
   - el borde de 59 min;
   - token desconocido o vacío;

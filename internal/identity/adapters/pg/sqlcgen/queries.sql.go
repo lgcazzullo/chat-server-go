@@ -243,6 +243,26 @@ func (q *Queries) LockUser(ctx context.Context, id pgtype.UUID) error {
 	return err
 }
 
+const lockUserWithPasswordHash = `-- name: LockUserWithPasswordHash :one
+SELECT 1 FROM users
+WHERE id = $1 AND password_hash = $2
+FOR SHARE
+`
+
+type LockUserWithPasswordHashParams struct {
+	ID           pgtype.UUID
+	PasswordHash string
+}
+
+// Share-locks a Usuario's row only if password_hash is still its hash, so a
+// concurrent change or reset of the password waits for the transaction.
+func (q *Queries) LockUserWithPasswordHash(ctx context.Context, arg LockUserWithPasswordHashParams) (int32, error) {
+	row := q.db.QueryRow(ctx, lockUserWithPasswordHash, arg.ID, arg.PasswordHash)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const markEmailVerified = `-- name: MarkEmailVerified :exec
 UPDATE users
 SET email_verified_at = COALESCE(email_verified_at, $1)

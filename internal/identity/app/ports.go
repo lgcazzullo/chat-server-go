@@ -45,8 +45,12 @@ type OneTimeTokenRepository interface {
 }
 
 type SessionRepository interface {
-	// Create stores a new Sesión together with its first refresh token, atomically.
-	Create(ctx context.Context, s domain.Session, refresh domain.RefreshToken) error
+	// Create stores a new Sesión together with its first refresh token,
+	// atomically, provided passwordHash, the hash the login verified, is
+	// still its Usuario's. Otherwise it returns domain.ErrInvalidCredentials
+	// and stores nothing: the password changed while the login was checking
+	// it, and a Sesión started with it would escape that change's revocation.
+	Create(ctx context.Context, s domain.Session, refresh domain.RefreshToken, passwordHash string) error
 	// Rotate redeems the refresh token with hash presented: it marks it used
 	// and stores the token next builds for its Sesión, atomically, and returns
 	// the Sesión. If the token was already used, it revokes the Sesión instead

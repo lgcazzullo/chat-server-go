@@ -46,6 +46,13 @@ RETURNING user_id;
 -- Serializes writers of one user's rows until the transaction ends.
 SELECT 1 FROM users WHERE id = $1 FOR UPDATE;
 
+-- name: LockUserWithPasswordHash :one
+-- Share-locks a Usuario's row only if password_hash is still its hash, so a
+-- concurrent change or reset of the password waits for the transaction.
+SELECT 1 FROM users
+WHERE id = sqlc.arg(id) AND password_hash = sqlc.arg(password_hash)
+FOR SHARE;
+
 -- name: CreateSession :exec
 INSERT INTO sessions (id, user_id, created_at)
 VALUES ($1, $2, $3);

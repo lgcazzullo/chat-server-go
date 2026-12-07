@@ -197,9 +197,22 @@ func NewSessionRepository(pool *pgxpool.Pool) *SessionRepository {
 	return &SessionRepository{pool: pool}
 }
 
-func (r *SessionRepository) Create(ctx context.Context, s domain.Session, refresh domain.RefreshToken) error {
+func (r *SessionRepository) Create(ctx context.Context, s domain.Session, refresh domain.RefreshToken, passwordHash string) error {
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		q := sqlcgen.New(tx)
+		// Held until commit: a password change or reset that commits first
+		// makes this fail; one that commits later waits for this Sesión and
+		// then revokes it with the rest.
+		_, err := q.LockUserWithPasswordHash(ctx, sqlcgen.LockUserWithPasswordHashParams{
+			ID:           userIDParam(s.UserID),
+			PasswordHash: passwordHash,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrInvalidCredentials
+		}
+		if err != nil {
+			return err
+		}
 		if err := q.CreateSession(ctx, sqlcgen.CreateSessionParams{
 			ID:        sessionIDParam(s.ID),
 			UserID:    userIDParam(s.UserID),
@@ -209,7 +222,10 @@ func (r *SessionRepository) Create(ctx context.Context, s domain.Session, refres
 		}
 		return insertRefreshToken(ctx, q, refresh)
 	})
-	if err != nil {
+	switch {
+	case errors.Is(err, domain.ErrInvalidCredentials):
+		return err
+	case err != nil:
 		return fmt.Errorf("pg: create session: %w", err)
 	}
 	return nil
