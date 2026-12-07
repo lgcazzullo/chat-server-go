@@ -45,6 +45,7 @@ func Register(r gin.IRouter, svc *app.Service) {
 	authed.GET("/me", h.me)
 	authed.POST("/auth/logout", h.logout)
 	authed.POST("/auth/logout-all", h.logoutAll)
+	authed.POST("/auth/change-password", h.changePassword)
 }
 
 func (h handlers) register(c *gin.Context) {
@@ -153,6 +154,21 @@ func (h handlers) logout(c *gin.Context) {
 
 func (h handlers) logoutAll(c *gin.Context) {
 	if err := h.svc.LogoutAll(c.Request.Context(), principal(c)); err != nil {
+		writeError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h handlers) changePassword(c *gin.Context) {
+	var body struct {
+		CurrentPassword string `json:"current_password"`
+		NewPassword     string `json:"new_password"`
+	}
+	if !bind(c, &body) {
+		return
+	}
+	if err := h.svc.ChangePassword(c.Request.Context(), principal(c), body.CurrentPassword, body.NewPassword); err != nil {
 		writeError(c, err)
 		return
 	}

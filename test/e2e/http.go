@@ -31,45 +31,59 @@ func (h *H) Get(path string) *Response {
 // Authorization header; empty sends none.
 func (h *H) GetWithAuthorization(path, authorization string) *Response {
 	h.t.Helper()
-	return h.withAuthorization(http.MethodGet, path, authorization)
+	return h.request(http.MethodGet, path, authorization, nil)
 }
 
 // Post issues a raw POST with body encoded as JSON.
 func (h *H) Post(path string, body any) *Response {
 	h.t.Helper()
+	return h.PostJSONWithAuthorization(path, "", body)
+}
+
+// PostJSONWithAuthorization issues a raw POST with body encoded as JSON and
+// authorization as the verbatim Authorization header; empty sends none.
+func (h *H) PostJSONWithAuthorization(path, authorization string, body any) *Response {
+	h.t.Helper()
 	payload, err := json.Marshal(body)
 	if err != nil {
 		h.t.Fatalf("POST %s: encode body: %v", path, err)
 	}
-	return h.PostRaw(path, payload)
+	return h.postRaw(path, authorization, payload)
 }
 
 // PostRaw issues a POST with body sent verbatim as JSON, for contract tests
 // that need malformed payloads.
 func (h *H) PostRaw(path string, body []byte) *Response {
 	h.t.Helper()
-	req, err := http.NewRequest(http.MethodPost, h.baseURL+path, bytes.NewReader(body))
-	if err != nil {
-		h.t.Fatalf("POST %s: %v", path, err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	return h.do(req)
+	return h.postRaw(path, "", body)
 }
 
 // PostWithAuthorization issues a raw POST with no body and authorization as
 // the verbatim Authorization header; empty sends none.
 func (h *H) PostWithAuthorization(path, authorization string) *Response {
 	h.t.Helper()
-	return h.withAuthorization(http.MethodPost, path, authorization)
+	return h.request(http.MethodPost, path, authorization, nil)
 }
 
-// withAuthorization issues a bodiless request with authorization as the
-// verbatim Authorization header; empty sends none.
-func (h *H) withAuthorization(method, path, authorization string) *Response {
+func (h *H) postRaw(path, authorization string, body []byte) *Response {
 	h.t.Helper()
-	req, err := http.NewRequest(method, h.baseURL+path, nil)
+	return h.request(http.MethodPost, path, authorization, body)
+}
+
+// request issues a request with authorization as the verbatim Authorization
+// header (empty sends none) and body, if not nil, sent as JSON.
+func (h *H) request(method, path, authorization string, body []byte) *Response {
+	h.t.Helper()
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequest(method, h.baseURL+path, reader)
 	if err != nil {
 		h.t.Fatalf("%s %s: %v", method, path, err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	if authorization != "" {
 		req.Header.Set("Authorization", authorization)
