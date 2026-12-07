@@ -27,8 +27,13 @@ import (
 
 // Options holds the dependencies tests may replace. Zero values mean production defaults.
 type Options struct {
-	Clock  shared.Clock
+	Clock shared.Clock
+	// Mailer defaults to writing each mail as a JSON file into MailDir when
+	// that is set, and to logging it otherwise.
 	Mailer identity.Mailer
+	// MailDir is where the default Mailer writes mails, created if needed;
+	// empty means log them. Ignored when Mailer is set.
+	MailDir string
 	// RateLimiter defaults to NewRateLimiter with the default rate limits.
 	RateLimiter identity.RateLimiter
 	// TrustedProxies are the IPs and CIDRs of the reverse proxies whose
@@ -71,6 +76,13 @@ type Secrets struct {
 
 // New builds the HTTP handler with every route registered.
 func New(pool *pgxpool.Pool, secrets Secrets, opts Options) (http.Handler, error) {
+	if opts.Mailer == nil && opts.MailDir != "" {
+		mailer, err := identitymail.NewFileMailer(opts.MailDir)
+		if err != nil {
+			return nil, err
+		}
+		opts.Mailer = mailer
+	}
 	opts = opts.withDefaults()
 
 	accessTokens, err := jwt.New(secrets.JWTSecret)

@@ -67,7 +67,7 @@ tools: ## Install the pinned sqlc
 	go install github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
 
 .PHONY: test
-test: ## Run every test (arch + e2e)
+test: ## Run every in-process test (unit, arch, e2e); not the smoke test
 	go test ./... -count=1 -parallel $(TEST_PARALLEL)
 
 .PHONY: test-arch
@@ -78,24 +78,29 @@ test-arch: ## Run the architecture rules tests
 test-e2e: ## Run the e2e suite (testcontainers, or E2E_DATABASE_URL if set)
 	go test ./test/e2e/... -count=1 -parallel $(TEST_PARALLEL)
 
+.PHONY: test-smoke
+test-smoke: ## Build the binary and run the black-box smoke test against it (testcontainers, or E2E_DATABASE_URL if set)
+	go test -tags smoke ./test/smoke/... -count=1
+
 .PHONY: fmt
 fmt: ## Format the code with gofmt
 	gofmt -w cmd internal test
 
 .PHONY: vet
-vet: ## Run go vet
-	go vet ./...
+vet: ## Run go vet (smoke test included)
+	go vet -tags smoke ./...
 
 .PHONY: tidy
 tidy: ## Tidy go.mod and go.sum
 	go mod tidy
 
 .PHONY: check
-check: ## Fail on unformatted code or stale sqlc code, then vet and run every test
+check: ## Fail on unformatted code or stale sqlc code, then vet and run every test, smoke test included
 	@out=$$(gofmt -l cmd internal test); test -z "$$out" || { echo "gofmt needed:"; echo "$$out"; exit 1; }
 	$(MAKE) --no-print-directory check-generated
-	go vet ./...
+	go vet -tags smoke ./...
 	go test ./... -count=1 -parallel $(TEST_PARALLEL)
+	$(MAKE) --no-print-directory test-smoke
 
 .PHONY: clean
 clean: ## Remove build output
