@@ -55,8 +55,8 @@ build: ## Build the server binary into bin/server
 	go build -o $(BIN) ./cmd/server
 
 .PHONY: generate
-generate: ## Regenerate sqlc code from migrations and queries.sql
-	go generate ./...
+generate: ## Regenerate every feature's sqlc code from migrations and its queries.sql
+	sqlc generate -f sqlc.yaml
 
 .PHONY: check-generated
 check-generated: ## Fail if sqlcgen differs from what sqlc generates (hand edits, stale code)

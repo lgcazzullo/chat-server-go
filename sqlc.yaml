@@ -8,3 +8,11 @@ sql:
         package: sqlcgen
         out: internal/identity/adapters/pg/sqlcgen
         sql_package: pgx/v5
+  - engine: postgresql
+    schema: internal/platform/db/migrations
+    queries: internal/friendship/adapters/pg/queries.sql
+    gen:
+      go:
+        package: sqlcgen
+        out: internal/friendship/adapters/pg/sqlcgen
+        sql_package: pgx/v5

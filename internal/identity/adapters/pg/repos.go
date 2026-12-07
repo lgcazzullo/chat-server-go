@@ -3,8 +3,6 @@
 // translates between those rows and domain entities.
 package pg
 
-//go:generate sqlc generate -f ../../../../sqlc.yaml
-
 import (
 	"context"
 	"errors"
@@ -83,6 +81,22 @@ func (r *UserRepository) FindByID(ctx context.Context, id shared.UserID) (domain
 		return domain.User{}, false, fmt.Errorf("pg: find user by id: %w", err)
 	}
 	return toUser(row), true, nil
+}
+
+func (r *UserRepository) FindByIDs(ctx context.Context, ids []shared.UserID) ([]domain.User, error) {
+	params := make([]pgtype.UUID, len(ids))
+	for i, id := range ids {
+		params[i] = userIDParam(id)
+	}
+	rows, err := r.q.FindUsersByIDs(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("pg: find users by ids: %w", err)
+	}
+	users := make([]domain.User, len(rows))
+	for i, row := range rows {
+		users[i] = toUser(row)
+	}
+	return users, nil
 }
 
 func (r *UserRepository) FindByUsername(ctx context.Context, username domain.Username) (domain.User, bool, error) {

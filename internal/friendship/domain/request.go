@@ -1,0 +1,78 @@
+// Package domain holds the Amistad rules: Solicitudes de amistad, Amistades
+// and the transitions between them (ADR-0006). It imports no infrastructure,
+// and refers to Usuarios only by shared.UserID (ADR-0001).
+package domain
+
+import (
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/luiscazzullo/chat-server/internal/shared"
+)
+
+var (
+	// ErrInvalidUserID is a user ID that is not a well-formed UUID.
+	ErrInvalidUserID = errors.New("must be a user id")
+	// ErrSelfRequest is a Solicitud de amistad a Usuario sends to itself.
+	ErrSelfRequest = errors.New("cannot send a friend request to yourself")
+	// ErrUserNotFound is a Usuario that does not exist or has not verified its
+	// email: for Amistad both are the same, since neither can be a friend
+	// (ADR-0006).
+	ErrUserNotFound = errors.New("user not found")
+)
+
+// RequestID identifies a Solicitud de amistad.
+type RequestID uuid.UUID
+
+func NewRequestID(g shared.IDGenerator) RequestID { return RequestID(g.NewID()) }
+
+func (id RequestID) String() string { return uuid.UUID(id).String() }
+
+// RequestStatus is where an open Solicitud stands. Accepting and cancelling
+// close it, so they are not statuses.
+type RequestStatus string
+
+const (
+	RequestPending RequestStatus = "pending"
+	// RequestRejected is known only to the recipient: its sender keeps seeing
+	// it pending (Rechazo silencioso).
+	RequestRejected RequestStatus = "rejected"
+)
+
+// FriendRequest is an open Solicitud de amistad. It is only the request: it
+// carries no text, so it cannot be used to write to someone who has not
+// consented (spec story 8).
+type FriendRequest struct {
+	ID          RequestID
+	SenderID    shared.UserID
+	RecipientID shared.UserID
+	Status      RequestStatus
+	CreatedAt   time.Time
+}
+
+// ParseUserID reads the ID of the Usuario a request names.
+func ParseUserID(raw string) (shared.UserID, error) {
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		return shared.UserID{}, ErrInvalidUserID
+	}
+	return shared.UserID(id), nil
+}
+
+// NewFriendRequest is a pending Solicitud from sender to recipient, sent at
+// now. It returns ErrSelfRequest if they are the same Usuario.
+func NewFriendRequest(id RequestID, sender, recipient shared.UserID, now time.Time) (FriendRequest, error) {
+	if sender == recipient {
+		return FriendRequest{}, ErrSelfRequest
+	}
+	return FriendRequest{
+		ID:          id,
+		SenderID:    sender,
+		RecipientID: recipient,
+		Status:      RequestPending,
+		// The precision it is stored with, so it reads back the same.
+		CreatedAt: now.Truncate(time.Microsecond),
+	}, nil
+}
