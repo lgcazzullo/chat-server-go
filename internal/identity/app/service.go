@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/luiscazzullo/chat-server/internal/identity/domain"
 	"github.com/luiscazzullo/chat-server/internal/shared"
@@ -12,18 +13,33 @@ import (
 
 // Deps are the ports the Identity use cases consume.
 type Deps struct {
-	Users  UserRepository
-	Tokens OneTimeTokenRepository
-	Hasher PasswordHasher
-	Mailer Mailer
-	Clock  shared.Clock
-	IDs    shared.IDGenerator
+	Users        UserRepository
+	Tokens       OneTimeTokenRepository
+	Sessions     SessionRepository
+	Hasher       PasswordHasher
+	AccessTokens AccessTokenIssuer
+	Mailer       Mailer
+	Clock        shared.Clock
+	IDs          shared.IDGenerator
 }
 
 // Service exposes the Identity use cases.
-type Service struct{ d Deps }
+type Service struct {
+	d Deps
+	// dummyHash is checked against when a login names an unknown email, so
+	// that path costs the same hash as a known one (ADR-0005). It comes from
+	// the same Hasher, so it has the same cost parameters as real hashes, and
+	// it is computed up front so no login pays for creating it.
+	dummyHash string
+}
 
-func NewService(d Deps) *Service { return &Service{d: d} }
+func NewService(ctx context.Context, d Deps) (*Service, error) {
+	dummy, err := d.Hasher.Hash(ctx, "dummy password for unknown emails")
+	if err != nil {
+		return nil, fmt.Errorf("identity: dummy hash: %w", err)
+	}
+	return &Service{d: d, dummyHash: dummy}, nil
+}
 
 type RegisterInput struct {
 	Email    string
@@ -150,4 +166,87 @@ func (s *Service) send(ctx context.Context, m Mail) {
 	if err := s.d.Mailer.Send(ctx, m); err != nil {
 		slog.ErrorContext(ctx, "identity: mail not delivered", "kind", m.Kind, "err", err)
 	}
+}
+
+// Tokens is what a login hands the client.
+type Tokens struct {
+	AccessToken  string
+	RefreshToken string
+	// ExpiresIn is how long AccessToken is accepted.
+	ExpiresIn time.Duration
+	SessionID shared.SessionID
+}
+
+// Login starts a new Sesión for a verified Usuario. An unknown email, a wrong
+// password and an unverified email all fail with domain.ErrInvalidCredentials,
+// after the same password hashing work (ADR-0005).
+func (s *Service) Login(ctx context.Context, rawEmail, password string) (Tokens, error) {
+	email, err := domain.ParseEmail(rawEmail)
+	if err != nil {
+		return Tokens{}, domain.FieldErrors{"email": err.Error()}
+	}
+	// No account has a password outside the policy, so there is nothing to
+	// hash. Skipping it depends only on the input, not on whether the email
+	// exists, so it reveals nothing.
+	if domain.ValidatePassword(password) != nil {
+		return Tokens{}, domain.ErrInvalidCredentials
+	}
+	user, found, err := s.d.Users.FindByEmail(ctx, email)
+	if err != nil {
+		return Tokens{}, err
+	}
+	encoded := user.PasswordHash
+	if !found {
+		encoded = s.dummyHash
+	}
+	ok, err := s.d.Hasher.Verify(ctx, encoded, password)
+	if err != nil {
+		return Tokens{}, fmt.Errorf("login: verify password: %w", err)
+	}
+	if !found || !ok || !user.EmailVerified() {
+		return Tokens{}, domain.ErrInvalidCredentials
+	}
+
+	now := s.d.Clock.Now()
+	session := domain.Session{ID: shared.NewSessionID(s.d.IDs), UserID: user.ID, CreatedAt: now}
+	plainRefresh, refresh, err := domain.NewRefreshToken(session.ID, now)
+	if err != nil {
+		return Tokens{}, err
+	}
+	if err := s.d.Sessions.Create(ctx, session, refresh); err != nil {
+		return Tokens{}, err
+	}
+	access, err := s.d.AccessTokens.Issue(user.ID, session.ID, now.Add(domain.AccessTokenTTL))
+	if err != nil {
+		return Tokens{}, fmt.Errorf("login: issue access token: %w", err)
+	}
+	return Tokens{AccessToken: access, RefreshToken: plainRefresh, ExpiresIn: domain.AccessTokenTTL, SessionID: session.ID}, nil
+}
+
+// Principal is who an access token speaks for: a Usuario through one Sesión.
+type Principal struct {
+	UserID    shared.UserID
+	SessionID shared.SessionID
+}
+
+// Authenticate checks an access token without going to the database
+// (ADR-0004). Any invalid token fails with domain.ErrUnauthenticated.
+func (s *Service) Authenticate(token string) (Principal, error) {
+	userID, sessionID, err := s.d.AccessTokens.Verify(token, s.d.Clock.Now())
+	if err != nil {
+		return Principal{}, domain.ErrUnauthenticated
+	}
+	return Principal{UserID: userID, SessionID: sessionID}, nil
+}
+
+// GetMe returns the Usuario p acts for.
+func (s *Service) GetMe(ctx context.Context, p Principal) (domain.User, error) {
+	user, found, err := s.d.Users.FindByID(ctx, p.UserID)
+	if err != nil {
+		return domain.User{}, err
+	}
+	if !found { // a validly signed token for a Usuario that no longer exists
+		return domain.User{}, domain.ErrUnauthenticated
+	}
+	return user, nil
 }

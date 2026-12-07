@@ -4,6 +4,7 @@
 package bootstrap
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"runtime"
@@ -17,6 +18,7 @@ import (
 	identity "github.com/luiscazzullo/chat-server/internal/identity/app"
 	"github.com/luiscazzullo/chat-server/internal/platform/argon2id"
 	"github.com/luiscazzullo/chat-server/internal/platform/httpx"
+	"github.com/luiscazzullo/chat-server/internal/platform/jwt"
 	"github.com/luiscazzullo/chat-server/internal/shared"
 )
 
@@ -36,30 +38,45 @@ func (o Options) withDefaults() Options {
 	return o
 }
 
+// Secrets are the configuration values that have no default.
+type Secrets struct {
+	// JWTSecret signs the access tokens; at least jwt.MinSecretLength bytes.
+	JWTSecret []byte
+}
+
 // New builds the HTTP handler with every route registered.
-func New(pool *pgxpool.Pool, opts Options) http.Handler {
+func New(pool *pgxpool.Pool, secrets Secrets, opts Options) (http.Handler, error) {
 	opts = opts.withDefaults()
 
-	identitySvc := identity.NewService(identity.Deps{
-		Users:  identitypg.NewUserRepository(pool),
-		Tokens: identitypg.NewOneTimeTokenRepository(pool),
+	accessTokens, err := jwt.New(secrets.JWTSecret)
+	if err != nil {
+		return nil, err
+	}
+	identitySvc, err := identity.NewService(context.Background(), identity.Deps{
+		Users:    identitypg.NewUserRepository(pool),
+		Tokens:   identitypg.NewOneTimeTokenRepository(pool),
+		Sessions: identitypg.NewSessionRepository(pool),
 		// argon2id is CPU-bound with one thread, so more parallel hashes than
 		// GOMAXPROCS add memory but no throughput.
-		Hasher: argon2id.New(argon2id.DefaultParams, runtime.GOMAXPROCS(0)),
-		Mailer: opts.Mailer,
-		Clock:  opts.Clock,
-		IDs:    shared.UUIDv7Generator{},
+		Hasher:       argon2id.New(argon2id.DefaultParams, runtime.GOMAXPROCS(0)),
+		AccessTokens: accessTokens,
+		Mailer:       opts.Mailer,
+		Clock:        opts.Clock,
+		IDs:          shared.UUIDv7Generator{},
 	})
+	if err != nil {
+		return nil, err
+	}
 
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
-	r.Use(gin.Recovery())
+	r.Use(gin.Recovery(), httpx.LimitBody(httpx.MaxBodyBytes))
 
 	r.NoRoute(func(c *gin.Context) { httpx.WriteError(c, httpx.ErrNotFound) })
 	r.GET("/healthz", healthz(pool))
 	identityhttp.Register(r, identitySvc)
 
-	return r
+	return r, nil
 }
 
 func healthz(pool *pgxpool.Pool) gin.HandlerFunc {

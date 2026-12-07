@@ -7,6 +7,11 @@ SELECT id, email, username, password_hash, email_verified_at, status, created_at
 FROM users
 WHERE email = $1;
 
+-- name: FindUserByID :one
+SELECT id, email, username, password_hash, email_verified_at, status, created_at
+FROM users
+WHERE id = $1;
+
 -- name: UsernameExists :one
 SELECT EXISTS (SELECT 1 FROM users WHERE username = $1);
 
@@ -35,3 +40,11 @@ RETURNING user_id;
 -- name: LockUser :exec
 -- Serializes writers of one user's rows until the transaction ends.
 SELECT 1 FROM users WHERE id = $1 FOR UPDATE;
+
+-- name: CreateSession :exec
+INSERT INTO sessions (id, user_id, created_at)
+VALUES ($1, $2, $3);
+
+-- name: InsertRefreshToken :exec
+INSERT INTO refresh_tokens (token_hash, session_id, issued_at, expires_at)
+VALUES ($1, $2, $3, $4);

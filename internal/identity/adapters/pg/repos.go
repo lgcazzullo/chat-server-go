@@ -74,6 +74,17 @@ func (r *UserRepository) FindByEmail(ctx context.Context, email domain.Email) (d
 	return toUser(row), true, nil
 }
 
+func (r *UserRepository) FindByID(ctx context.Context, id shared.UserID) (domain.User, bool, error) {
+	row, err := r.q.FindUserByID(ctx, userIDParam(id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.User{}, false, nil
+	}
+	if err != nil {
+		return domain.User{}, false, fmt.Errorf("pg: find user by id: %w", err)
+	}
+	return toUser(row), true, nil
+}
+
 func (r *UserRepository) UsernameExists(ctx context.Context, username domain.Username) (bool, error) {
 	exists, err := r.q.UsernameExists(ctx, username.String())
 	if err != nil {
@@ -129,6 +140,35 @@ func (r *OneTimeTokenRepository) Replace(ctx context.Context, t domain.OneTimeTo
 	return nil
 }
 
+type SessionRepository struct{ pool *pgxpool.Pool }
+
+func NewSessionRepository(pool *pgxpool.Pool) *SessionRepository {
+	return &SessionRepository{pool: pool}
+}
+
+func (r *SessionRepository) Create(ctx context.Context, s domain.Session, refresh domain.RefreshToken) error {
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		q := sqlcgen.New(tx)
+		if err := q.CreateSession(ctx, sqlcgen.CreateSessionParams{
+			ID:        sessionIDParam(s.ID),
+			UserID:    userIDParam(s.UserID),
+			CreatedAt: timeParam(s.CreatedAt),
+		}); err != nil {
+			return err
+		}
+		return q.InsertRefreshToken(ctx, sqlcgen.InsertRefreshTokenParams{
+			TokenHash: refresh.Hash[:],
+			SessionID: sessionIDParam(refresh.SessionID),
+			IssuedAt:  timeParam(refresh.IssuedAt),
+			ExpiresAt: timeParam(refresh.ExpiresAt),
+		})
+	})
+	if err != nil {
+		return fmt.Errorf("pg: create session: %w", err)
+	}
+	return nil
+}
+
 func insertOneTimeToken(ctx context.Context, q *sqlcgen.Queries, t domain.OneTimeToken) error {
 	return q.InsertOneTimeToken(ctx, sqlcgen.InsertOneTimeTokenParams{
 		TokenHash: t.Hash[:],
@@ -155,6 +195,8 @@ func toUser(row sqlcgen.User) domain.User {
 }
 
 func userIDParam(id shared.UserID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
+
+func sessionIDParam(id shared.SessionID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
 
 func timeParam(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
 

@@ -88,6 +88,8 @@ func postgresURL(ctx context.Context) (string, func(), error) {
 	return u, func() { _ = ctr.Terminate(context.Background()) }, nil
 }
 
+const jwtSecret = "e2e-only-secret-that-is-at-least-32-bytes"
+
 // H is one test's handle on a fresh, isolated server.
 type H struct {
 	t       *testing.T
@@ -122,7 +124,11 @@ func New(t *testing.T) *H {
 
 	clock := NewFakeClock(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
 	mailer := NewFakeMailer()
-	srv := httptest.NewServer(bootstrap.New(pool, bootstrap.Options{Clock: clock, Mailer: mailer}))
+	handler, err := bootstrap.New(pool, bootstrap.Secrets{JWTSecret: []byte(jwtSecret)}, bootstrap.Options{Clock: clock, Mailer: mailer})
+	if err != nil {
+		t.Fatalf("e2e: build server: %v", err)
+	}
+	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close) // registered last, so it runs before the pool closes
 
 	return &H{t: t, baseURL: srv.URL, dbName: name, pool: pool, Clock: clock, Mailer: mailer}

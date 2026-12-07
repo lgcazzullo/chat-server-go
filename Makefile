@@ -2,6 +2,12 @@
 
 BIN := bin/server
 
+# Load .env if present and export its variables to every recipe. Make reads
+# values literally: no quotes, and write a literal `$` as `$$`. Values here
+# override the shell environment; a command-line `make run VAR=...` still wins.
+-include .env
+export HTTP_ADDR DATABASE_URL JWT_SECRET
+
 # E2E_DATABASE_URL (optional): use an existing Postgres for the e2e suite
 # instead of starting a testcontainers one. Exported to `go test` when set.
 export E2E_DATABASE_URL
@@ -11,9 +17,30 @@ help: ## List the available targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
 .PHONY: run
-run: ## Run the server (needs DATABASE_URL; HTTP_ADDR defaults to :8080)
+run: ## Run the server (needs DATABASE_URL and JWT_SECRET; HTTP_ADDR defaults to :8080)
 	@test -n "$(DATABASE_URL)" || { echo "DATABASE_URL is required, e.g. make run DATABASE_URL=postgres://..."; exit 1; }
-	DATABASE_URL="$(DATABASE_URL)" go run ./cmd/server
+	@test -n "$(JWT_SECRET)" || { echo "JWT_SECRET is required (at least 32 bytes), e.g. from: openssl rand -hex 32"; exit 1; }
+	go run ./cmd/server
+
+.PHONY: db-up
+db-up: ## Start the local Postgres (docker compose) and wait until it is healthy
+	docker compose up -d --wait postgres
+
+.PHONY: db-down
+db-down: ## Stop the local Postgres (keeps the data volume)
+	docker compose down
+
+.PHONY: db-reset
+db-reset: ## Stop the local Postgres and delete its data volume
+	docker compose down -v
+
+.PHONY: db-logs
+db-logs: ## Follow the local Postgres logs
+	docker compose logs -f postgres
+
+.PHONY: db-psql
+db-psql: ## Open psql inside the local Postgres container
+	docker compose exec postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
 
 .PHONY: build
 build: ## Build the server binary into bin/server

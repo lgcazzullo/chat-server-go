@@ -40,15 +40,24 @@ func NewOneTimeToken(userID shared.UserID, purpose TokenPurpose, now time.Time) 
 	if !ok {
 		return "", OneTimeToken{}, fmt.Errorf("one-time token: unknown purpose %q", purpose)
 	}
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
+	plain, err := newOpaqueToken()
+	if err != nil {
 		return "", OneTimeToken{}, fmt.Errorf("one-time token: %w", err)
 	}
-	plain := base64.RawURLEncoding.EncodeToString(b)
 	return plain, OneTimeToken{
 		Hash:      HashToken(plain),
 		UserID:    userID,
 		Purpose:   purpose,
 		ExpiresAt: now.Add(ttl),
 	}, nil
+}
+
+// newOpaqueToken returns 32 random bytes in base64url, the form of every
+// opaque token (verification, recovery, refresh) handed to a client.
+func newOpaqueToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
 }

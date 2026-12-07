@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/luiscazzullo/chat-server/internal/identity/domain"
+	"github.com/luiscazzullo/chat-server/internal/shared"
 )
 
 type UserRepository interface {
@@ -16,6 +17,8 @@ type UserRepository interface {
 	Create(ctx context.Context, u domain.User, verification domain.OneTimeToken) error
 	// FindByEmail reports found=false when no user has email.
 	FindByEmail(ctx context.Context, email domain.Email) (u domain.User, found bool, err error)
+	// FindByID reports found=false when no user has id.
+	FindByID(ctx context.Context, id shared.UserID) (u domain.User, found bool, err error)
 	UsernameExists(ctx context.Context, username domain.Username) (bool, error)
 	// VerifyEmail consumes the verification token with hash and marks its
 	// owner's email verified, atomically. It returns domain.ErrInvalidToken if
@@ -28,8 +31,23 @@ type OneTimeTokenRepository interface {
 	Replace(ctx context.Context, t domain.OneTimeToken) error
 }
 
+type SessionRepository interface {
+	// Create stores a new Sesión together with its first refresh token, atomically.
+	Create(ctx context.Context, s domain.Session, refresh domain.RefreshToken) error
+}
+
 type PasswordHasher interface {
 	Hash(ctx context.Context, password string) (string, error)
+	// Verify reports whether password matches encoded, a value Hash returned.
+	Verify(ctx context.Context, encoded, password string) (bool, error)
+}
+
+// AccessTokenIssuer signs and checks the short-lived access tokens (ADR-0004).
+type AccessTokenIssuer interface {
+	Issue(userID shared.UserID, sessionID shared.SessionID, expiresAt time.Time) (string, error)
+	// Verify returns the token's Usuario and Sesión, or an error if the token
+	// is malformed, forged or expired at now.
+	Verify(token string, now time.Time) (shared.UserID, shared.SessionID, error)
 }
 
 type MailKind string

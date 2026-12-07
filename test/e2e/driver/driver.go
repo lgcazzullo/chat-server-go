@@ -1,58 +1,93 @@
 // Package driver is the typed, actor-level API e2e tests are written against
 // (ADR-0011). It is the only place that knows the wire format, so a change to
 // a request or response shape touches the driver and not every test.
+//
+// High-level actions (Driver and User methods) assert their success status
+// themselves and return typed results, so journey tests never see HTTP.
+// Contract tests that check status codes, error codes or raw bodies use API.
 package driver
 
 import (
+	"encoding/json"
+	"net/http"
 	"testing"
 
 	"github.com/luiscazzullo/chat-server/test/e2e"
 )
 
-// Driver drives one isolated server. H is exposed for contract tests that
-// need raw HTTP, the clock or the captured mail.
+// DefaultPassword is the password RegisterVerified gives every Usuario.
+const DefaultPassword = "correct horse battery"
+
+// Driver drives one isolated server. H is exposed for tests that need the
+// clock or the captured mail; API for contract tests that need raw HTTP.
 type Driver struct {
-	t *testing.T
-	H *e2e.H
+	t   *testing.T
+	H   *e2e.H
+	API API
 }
 
 // New starts a fresh, isolated server for the test.
 func New(t *testing.T) *Driver {
 	t.Helper()
-	return &Driver{t: t, H: e2e.New(t)}
+	h := e2e.New(t)
+	return &Driver{t: t, H: h, API: API{t: t, h: h}}
 }
 
-// Register submits a registration as a visitor.
-func (d *Driver) Register(email, username, password string) *e2e.Response {
+// Register registers a Usuario as a visitor.
+func (d *Driver) Register(email, username, password string) {
 	d.t.Helper()
-	return d.H.Post("/auth/register", map[string]string{
-		"email":    email,
-		"username": username,
-		"password": password,
-	})
+	d.API.Register(email, username, password).ExpectStatus(http.StatusAccepted)
 }
 
-// VerifyEmail presents a verification token.
-func (d *Driver) VerifyEmail(token string) *e2e.Response {
+// VerifyFromMail presents the token of the latest verification mail sent to email.
+func (d *Driver) VerifyFromMail(email string) {
 	d.t.Helper()
-	return d.H.Post("/auth/verify-email", map[string]string{"token": token})
+	d.API.VerifyEmail(d.LatestVerificationToken(email)).ExpectStatus(http.StatusNoContent)
 }
 
-// VerifyFromMail presents the token of the latest verification mail sent to
-// email, failing the test if there is none.
-func (d *Driver) VerifyFromMail(email string) *e2e.Response {
+// ResendVerification asks for a new verification mail.
+func (d *Driver) ResendVerification(email string) {
+	d.t.Helper()
+	d.API.ResendVerification(email).ExpectStatus(http.StatusAccepted)
+}
+
+// RegisterVerified registers username (with email username@example.com and
+// DefaultPassword), verifies its email and logs it in.
+func (d *Driver) RegisterVerified(username string) *User {
+	d.t.Helper()
+	email := username + "@example.com"
+	d.Register(email, username, DefaultPassword)
+	d.VerifyFromMail(email)
+	return d.Login(email, DefaultPassword)
+}
+
+// Login starts a new Sesión and returns the Usuario acting through it.
+func (d *Driver) Login(email, password string) *User {
+	d.t.Helper()
+	res := d.API.Login(email, password)
+	res.ExpectStatus(http.StatusOK)
+	var body struct {
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+		SessionID    string `json:"session_id"`
+	}
+	decode(d.t, res, &body)
+	return &User{d: d, Email: email, Password: password, Session: Session{
+		ID:           body.SessionID,
+		AccessToken:  body.AccessToken,
+		RefreshToken: body.RefreshToken,
+	}}
+}
+
+// LatestVerificationToken returns the token of the latest verification mail
+// sent to email, failing the test if there is none.
+func (d *Driver) LatestVerificationToken(email string) string {
 	d.t.Helper()
 	tokens := d.VerificationTokens(email)
 	if len(tokens) == 0 {
 		d.t.Fatalf("no verification mail was sent to %s", email)
 	}
-	return d.VerifyEmail(tokens[len(tokens)-1])
-}
-
-// ResendVerification asks for a new verification mail.
-func (d *Driver) ResendVerification(email string) *e2e.Response {
-	d.t.Helper()
-	return d.H.Post("/auth/resend-verification", map[string]string{"email": email})
+	return tokens[len(tokens)-1]
 }
 
 // VerificationTokens returns the tokens of every verification mail sent to
@@ -65,4 +100,92 @@ func (d *Driver) VerificationTokens(email string) []string {
 // someone tried to register with it.
 func (d *Driver) ReceivedRegistrationNotice(email string) bool {
 	return len(d.H.Mailer.Of(email, e2e.MailRegistrationAttempt)) > 0
+}
+
+// Session is what a login hands the client.
+type Session struct {
+	ID           string
+	AccessToken  string
+	RefreshToken string
+}
+
+// User is a Usuario acting through one Sesión (one device).
+type User struct {
+	d        *Driver
+	Email    string
+	Password string
+	Session  Session
+}
+
+// Profile is a Usuario's own view of itself.
+type Profile struct {
+	ID       string `json:"id"`
+	Username string `json:"username"`
+	Email    string `json:"email"`
+}
+
+// Login starts another Sesión for the same Usuario, as from a second device.
+func (u *User) Login() *User {
+	u.d.t.Helper()
+	return u.d.Login(u.Email, u.Password)
+}
+
+// Me returns the Usuario's own profile.
+func (u *User) Me() Profile {
+	u.d.t.Helper()
+	res := u.d.API.Me(u.Session.AccessToken)
+	res.ExpectStatus(http.StatusOK)
+	var p Profile
+	decode(u.d.t, res, &p)
+	return p
+}
+
+// API issues raw requests and returns the responses unchecked, for contract tests.
+type API struct {
+	t *testing.T
+	h *e2e.H
+}
+
+func (a API) Register(email, username, password string) *e2e.Response {
+	a.t.Helper()
+	return a.h.Post("/auth/register", map[string]string{
+		"email":    email,
+		"username": username,
+		"password": password,
+	})
+}
+
+func (a API) VerifyEmail(token string) *e2e.Response {
+	a.t.Helper()
+	return a.h.Post("/auth/verify-email", map[string]string{"token": token})
+}
+
+func (a API) ResendVerification(email string) *e2e.Response {
+	a.t.Helper()
+	return a.h.Post("/auth/resend-verification", map[string]string{"email": email})
+}
+
+func (a API) Login(email, password string) *e2e.Response {
+	a.t.Helper()
+	return a.h.Post("/auth/login", map[string]string{"email": email, "password": password})
+}
+
+// Me calls GET /me with accessToken as Bearer.
+func (a API) Me(accessToken string) *e2e.Response {
+	a.t.Helper()
+	return a.MeWithAuthorization("Bearer " + accessToken)
+}
+
+// MeWithAuthorization calls GET /me with authorization as the verbatim
+// Authorization header; empty sends none.
+func (a API) MeWithAuthorization(authorization string) *e2e.Response {
+	a.t.Helper()
+	return a.h.GetWithAuthorization("/me", authorization)
+}
+
+func decode(t *testing.T, res *e2e.Response, dst any) {
+	t.Helper()
+	if err := json.Unmarshal(res.Body, dst); err != nil {
+		t.Fatalf("decode response: %v; body: %s", err, res.Body)
+	}
 }

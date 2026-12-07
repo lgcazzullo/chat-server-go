@@ -27,6 +27,7 @@ func (e *Error) Error() string { return e.Code + ": " + e.Message }
 var (
 	ErrNotFound            = &Error{Status: http.StatusNotFound, Code: "not_found", Message: "resource not found"}
 	ErrDatabaseUnavailable = &Error{Status: http.StatusServiceUnavailable, Code: "database_unavailable", Message: "database is not reachable"}
+	ErrPayloadTooLarge     = &Error{Status: http.StatusRequestEntityTooLarge, Code: "payload_too_large", Message: "request body is too large"}
 	errInternal            = &Error{Status: http.StatusInternalServerError, Code: "internal", Message: "internal error"}
 )
 

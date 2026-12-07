@@ -24,9 +24,19 @@ type Response struct {
 // typed driver actions; raw access is for contract tests.
 func (h *H) Get(path string) *Response {
 	h.t.Helper()
+	return h.GetWithAuthorization(path, "")
+}
+
+// GetWithAuthorization issues a raw GET with authorization as the verbatim
+// Authorization header; empty sends none.
+func (h *H) GetWithAuthorization(path, authorization string) *Response {
+	h.t.Helper()
 	req, err := http.NewRequest(http.MethodGet, h.baseURL+path, nil)
 	if err != nil {
 		h.t.Fatalf("GET %s: %v", path, err)
+	}
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
 	}
 	return h.do(req)
 }
