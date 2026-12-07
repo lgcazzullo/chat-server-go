@@ -1,5 +1,5 @@
 // Package shared holds the minimal vocabulary every feature may depend on:
-// identifiers and time. It must never import a feature or platform package.
+// identifiers, time and the events features publish to each other. It must never import a feature or platform package.
 package shared
 
 import "time"

@@ -20,6 +20,8 @@ type Session struct {
 	ID        shared.SessionID
 	UserID    shared.UserID
 	CreatedAt time.Time
+	// RevokedAt is set once the Sesión is revoked; nil while it is active.
+	RevokedAt *time.Time
 }
 
 // RefreshToken is the stored side of an opaque refresh token: only its hash.
@@ -28,6 +30,8 @@ type RefreshToken struct {
 	SessionID shared.SessionID
 	IssuedAt  time.Time
 	ExpiresAt time.Time
+	// UsedAt is set when the token is redeemed for a new pair; nil while unused.
+	UsedAt *time.Time
 }
 
 // NewRefreshToken creates a random refresh token for sessionID. The plain
@@ -43,4 +47,24 @@ func NewRefreshToken(sessionID shared.SessionID, now time.Time) (string, Refresh
 		IssuedAt:  now,
 		ExpiresAt: now.Add(refreshTokenTTL),
 	}, nil
+}
+
+// RevokeReasonRefreshReuse records that a Sesión was revoked because one of
+// its refresh tokens was presented twice.
+const RevokeReasonRefreshReuse = "refresh_reuse"
+
+// Redeemable reports why t, a refresh token of s, cannot be exchanged for a
+// new pair at now, or nil if it can. A used token of an active Sesión is a
+// reuse (ErrRefreshTokenReused); once the Sesión is revoked, every token of it
+// is merely invalid, so a reuse is acted on only once.
+func (t RefreshToken) Redeemable(s Session, now time.Time) error {
+	switch {
+	case s.RevokedAt != nil:
+		return ErrInvalidRefreshToken
+	case t.UsedAt != nil:
+		return ErrRefreshTokenReused
+	case !now.Before(t.ExpiresAt):
+		return ErrInvalidRefreshToken
+	}
+	return nil
 }

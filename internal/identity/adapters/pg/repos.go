@@ -156,17 +156,81 @@ func (r *SessionRepository) Create(ctx context.Context, s domain.Session, refres
 		}); err != nil {
 			return err
 		}
-		return q.InsertRefreshToken(ctx, sqlcgen.InsertRefreshTokenParams{
-			TokenHash: refresh.Hash[:],
-			SessionID: sessionIDParam(refresh.SessionID),
-			IssuedAt:  timeParam(refresh.IssuedAt),
-			ExpiresAt: timeParam(refresh.ExpiresAt),
-		})
+		return insertRefreshToken(ctx, q, refresh)
 	})
 	if err != nil {
 		return fmt.Errorf("pg: create session: %w", err)
 	}
 	return nil
+}
+
+func (r *SessionRepository) Rotate(ctx context.Context, presented domain.TokenHash, now time.Time, next func(domain.Session) (domain.RefreshToken, error)) (domain.Session, error) {
+	var (
+		session domain.Session
+		// reused is reported only after the transaction that revokes the
+		// Sesión commits: an error returned inside it would roll it back.
+		reused bool
+	)
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		q := sqlcgen.New(tx)
+		row, err := q.LockRefreshToken(ctx, presented[:])
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrInvalidRefreshToken
+		}
+		if err != nil {
+			return err
+		}
+		session = domain.Session{
+			ID:        shared.SessionID(row.SessionID.Bytes),
+			UserID:    shared.UserID(row.UserID.Bytes),
+			CreatedAt: row.SessionCreatedAt.Time,
+			RevokedAt: optionalTimeValue(row.RevokedAt),
+		}
+		token := domain.RefreshToken{
+			Hash:      presented,
+			SessionID: session.ID,
+			IssuedAt:  row.IssuedAt.Time,
+			ExpiresAt: row.ExpiresAt.Time,
+			UsedAt:    optionalTimeValue(row.UsedAt),
+		}
+		switch err := token.Redeemable(session, now); {
+		case errors.Is(err, domain.ErrRefreshTokenReused):
+			reused = true
+			return q.RevokeSession(ctx, sqlcgen.RevokeSessionParams{
+				ID:        sessionIDParam(session.ID),
+				RevokedAt: timeParam(now),
+				Reason:    pgtype.Text{String: domain.RevokeReasonRefreshReuse, Valid: true},
+			})
+		case err != nil:
+			return err
+		}
+		replacement, err := next(session)
+		if err != nil {
+			return err
+		}
+		if err := q.MarkRefreshTokenUsed(ctx, sqlcgen.MarkRefreshTokenUsedParams{UsedAt: timeParam(now), TokenHash: presented[:]}); err != nil {
+			return err
+		}
+		return insertRefreshToken(ctx, q, replacement)
+	})
+	switch {
+	case errors.Is(err, domain.ErrInvalidRefreshToken):
+		return domain.Session{}, err
+	case err != nil:
+		return domain.Session{}, fmt.Errorf("pg: rotate refresh token: %w", err)
+	case reused:
+		return session, domain.ErrRefreshTokenReused
+	}
+	return session, nil
+}
+
+func insertRefreshToken(ctx context.Context, q *sqlcgen.Queries, t domain.RefreshToken) error {
+	return q.InsertRefreshToken(ctx, sqlcgen.InsertRefreshTokenParams{
+		TokenHash: t.Hash[:],
+		SessionID: sessionIDParam(t.SessionID),
+		IssuedAt:  timeParam(t.IssuedAt),
+		ExpiresAt: timeParam(t.ExpiresAt),
+	})
 }
 
 func insertOneTimeToken(ctx context.Context, q *sqlcgen.Queries, t domain.OneTimeToken) error {
@@ -187,11 +251,16 @@ func toUser(row sqlcgen.User) domain.User {
 		Status:       domain.UserStatus(row.Status),
 		CreatedAt:    row.CreatedAt.Time,
 	}
-	if row.EmailVerifiedAt.Valid {
-		t := row.EmailVerifiedAt.Time
-		u.EmailVerifiedAt = &t
-	}
+	u.EmailVerifiedAt = optionalTimeValue(row.EmailVerifiedAt)
 	return u
+}
+
+func optionalTimeValue(t pgtype.Timestamptz) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	v := t.Time
+	return &v
 }
 
 func userIDParam(id shared.UserID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }

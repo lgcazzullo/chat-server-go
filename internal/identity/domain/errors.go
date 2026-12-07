@@ -5,6 +5,7 @@ package domain
 
 import (
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 )
@@ -18,6 +19,13 @@ var (
 	// ErrInvalidCredentials covers an unknown email, a wrong password and an
 	// unverified email alike, so a login cannot tell them apart (ADR-0005).
 	ErrInvalidCredentials = errors.New("invalid credentials")
+	// ErrInvalidRefreshToken covers a refresh token that does not exist,
+	// expired, was already used or belongs to a revoked Sesión.
+	ErrInvalidRefreshToken = errors.New("invalid refresh token")
+	// ErrRefreshTokenReused is an already used refresh token presented again:
+	// a sign that it was copied, so its Sesión is revoked (ADR-0004). To the
+	// client it is just another ErrInvalidRefreshToken.
+	ErrRefreshTokenReused = fmt.Errorf("%w: already used", ErrInvalidRefreshToken)
 	// ErrUnauthenticated covers a missing, malformed or expired access token.
 	ErrUnauthenticated = errors.New("unauthenticated")
 )
