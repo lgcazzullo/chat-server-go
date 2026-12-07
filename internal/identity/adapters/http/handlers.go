@@ -5,6 +5,7 @@ package http
 import (
 	"errors"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -63,7 +64,7 @@ func (h handlers) register(c *gin.Context) {
 	if !bind(c, &body) {
 		return
 	}
-	err := h.svc.Register(c.Request.Context(), app.RegisterInput{ClientIP: c.ClientIP(), Email: body.Email, Username: body.Username, Password: body.Password})
+	err := h.svc.Register(c.Request.Context(), app.RegisterInput{ClientIP: clientIP(c), Email: body.Email, Username: body.Username, Password: body.Password})
 	if err != nil {
 		writeError(c, err)
 		return
@@ -92,7 +93,7 @@ func (h handlers) resendVerification(c *gin.Context) {
 	if !bind(c, &body) {
 		return
 	}
-	if err := h.svc.ResendVerification(c.Request.Context(), c.ClientIP(), body.Email); err != nil {
+	if err := h.svc.ResendVerification(c.Request.Context(), clientIP(c), body.Email); err != nil {
 		writeError(c, err)
 		return
 	}
@@ -106,7 +107,7 @@ func (h handlers) forgotPassword(c *gin.Context) {
 	if !bind(c, &body) {
 		return
 	}
-	if err := h.svc.ForgotPassword(c.Request.Context(), c.ClientIP(), body.Email); err != nil {
+	if err := h.svc.ForgotPassword(c.Request.Context(), clientIP(c), body.Email); err != nil {
 		writeError(c, err)
 		return
 	}
@@ -121,7 +122,7 @@ func (h handlers) resetPassword(c *gin.Context) {
 	if !bind(c, &body) {
 		return
 	}
-	if err := h.svc.ResetPassword(c.Request.Context(), body.Token, body.NewPassword); err != nil {
+	if err := h.svc.ResetPassword(c.Request.Context(), clientIP(c), body.Token, body.NewPassword); err != nil {
 		writeError(c, err)
 		return
 	}
@@ -136,7 +137,7 @@ func (h handlers) login(c *gin.Context) {
 	if !bind(c, &body) {
 		return
 	}
-	t, err := h.svc.Login(c.Request.Context(), c.ClientIP(), body.Email, body.Password)
+	t, err := h.svc.Login(c.Request.Context(), clientIP(c), body.Email, body.Password)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -292,4 +293,20 @@ func writeError(c *gin.Context, err error) {
 func retryAfterSeconds(d time.Duration) string {
 	secs := int((d + time.Second - 1) / time.Second)
 	return strconv.Itoa(max(secs, 1))
+}
+
+// clientIP is who a request counts against for rate limiting: the client's
+// address, or for IPv6 its /64, since a client usually holds a whole /64 and
+// can switch addresses within it at will.
+func clientIP(c *gin.Context) string {
+	raw := c.ClientIP()
+	addr, err := netip.ParseAddr(raw)
+	if err != nil {
+		return raw
+	}
+	addr = addr.Unmap().WithZone("")
+	if addr.Is4() {
+		return addr.String()
+	}
+	return netip.PrefixFrom(addr, 64).Masked().String()
 }

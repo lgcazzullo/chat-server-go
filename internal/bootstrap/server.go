@@ -5,6 +5,7 @@ package bootstrap
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"runtime"
@@ -30,6 +31,10 @@ type Options struct {
 	Mailer identity.Mailer
 	// RateLimiter defaults to NewRateLimiter with the default rate limits.
 	RateLimiter identity.RateLimiter
+	// TrustedProxies are the IPs and CIDRs of the reverse proxies whose
+	// X-Forwarded-For names the client. None by default: the client is the
+	// connection's peer.
+	TrustedProxies []string
 	// Events carries the events features publish. It is the concrete
 	// in-memory bus, not the EventPublisher port, because subscribers (tests
 	// today, Mensajería later) need Subscribe (ADR-0010).
@@ -93,9 +98,10 @@ func New(pool *pgxpool.Pool, secrets Secrets, opts Options) (http.Handler, error
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	// The client IP, which rate limits count against, is the connection's
-	// peer: trusting X-Forwarded-For from anyone would let a client pick it.
-	if err := r.SetTrustedProxies(nil); err != nil {
-		return nil, err
+	// peer unless that is a trusted proxy: trusting X-Forwarded-For from
+	// anyone would let a client pick it.
+	if err := r.SetTrustedProxies(opts.TrustedProxies); err != nil {
+		return nil, fmt.Errorf("bootstrap: trusted proxies: %w", err)
 	}
 	r.Use(gin.Recovery(), httpx.LimitBody(httpx.MaxBodyBytes))
 

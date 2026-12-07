@@ -113,6 +113,7 @@ var Unlimited = RateLimit{Limit: 1 << 30, Window: time.Minute}
 
 type settings struct {
 	perIP, perEmail RateLimit
+	trustedProxies  []string
 }
 
 // Option changes how New builds the server.
@@ -123,6 +124,12 @@ type Option func(*settings)
 // of Unlimited for both. Every request of a test comes from the same IP.
 func WithRateLimits(perIP, perEmail RateLimit) Option {
 	return func(s *settings) { s.perIP, s.perEmail = perIP, perEmail }
+}
+
+// WithTrustedProxies builds the server trusting the X-Forwarded-For header
+// from peers within cidrs. Tests connect from loopback.
+func WithTrustedProxies(cidrs ...string) Option {
+	return func(s *settings) { s.trustedProxies = cidrs }
 }
 
 // New gives the test its own database (cloned from the template) and server,
@@ -159,10 +166,11 @@ func New(t *testing.T, opts ...Option) *H {
 	events := &EventRecorder{}
 	events.Record(t, bus)
 	handler, err := bootstrap.New(pool, bootstrap.Secrets{JWTSecret: []byte(jwtSecret)}, bootstrap.Options{
-		Clock:       clock,
-		Mailer:      mailer,
-		Events:      bus,
-		RateLimiter: bootstrap.NewRateLimiter(set.perIP, set.perEmail),
+		Clock:          clock,
+		Mailer:         mailer,
+		Events:         bus,
+		RateLimiter:    bootstrap.NewRateLimiter(set.perIP, set.perEmail),
+		TrustedProxies: set.trustedProxies,
 	})
 	if err != nil {
 		t.Fatalf("e2e: build server: %v", err)

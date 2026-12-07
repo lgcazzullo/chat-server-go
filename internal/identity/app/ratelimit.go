@@ -17,15 +17,20 @@ func (e *RateLimitedError) Error() string {
 	return fmt.Sprintf("rate limited: retry after %s", e.RetryAfter)
 }
 
-// countAttempt counts an attempt at action by clientIP and naming email, or fails
-// with *RateLimitedError if either is over its quota. Callers check it
-// before looking email up, so the outcome cannot reveal whether it exists
+func byIP(action RateLimitAction, clientIP string) RateLimitKey {
+	return RateLimitKey{Action: action, Scope: RateLimitByIP, Value: clientIP}
+}
+
+func byEmail(action RateLimitAction, email domain.Email) RateLimitKey {
+	return RateLimitKey{Action: action, Scope: RateLimitByEmail, Value: email.String()}
+}
+
+// countAttempt counts an attempt against every key, or fails with
+// *RateLimitedError if any of them is over its quota. Callers count before
+// looking an email up, so the outcome cannot reveal whether it exists
 // (ADR-0005).
-func (s *Service) countAttempt(action RateLimitAction, clientIP string, email domain.Email) error {
-	retryAfter, ok := s.d.RateLimiter.Allow(s.d.Clock.Now(),
-		RateLimitKey{Action: action, Scope: RateLimitByIP, Value: clientIP},
-		RateLimitKey{Action: action, Scope: RateLimitByEmail, Value: email.String()},
-	)
+func (s *Service) countAttempt(keys ...RateLimitKey) error {
+	retryAfter, ok := s.d.RateLimiter.Allow(s.d.Clock.Now(), keys...)
 	if !ok {
 		return &RateLimitedError{RetryAfter: retryAfter}
 	}

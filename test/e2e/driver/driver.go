@@ -291,6 +291,12 @@ func (a API) Login(email, password string) *e2e.Response {
 	return a.h.Post("/auth/login", map[string]string{"email": email, "password": password})
 }
 
+// LoginForwardedFor logs in as if through a proxy, for the client at forwardedFor.
+func (a API) LoginForwardedFor(forwardedFor, email, password string) *e2e.Response {
+	a.t.Helper()
+	return a.h.PostForwardedFor("/auth/login", forwardedFor, map[string]string{"email": email, "password": password})
+}
+
 func (a API) Refresh(refreshToken string) *e2e.Response {
 	a.t.Helper()
 	return a.h.Post("/auth/refresh", map[string]string{"refresh_token": refreshToken})

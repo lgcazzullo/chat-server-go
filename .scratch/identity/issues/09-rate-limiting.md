@@ -19,15 +19,16 @@
 
 **Implementado.** Decisiones y desvíos a revisar:
 
-- Puerto `app.RateLimiter.Allow(now, keys...) (retryAfter, ok)`, en `identity/app/ports.go`. Cada `RateLimitKey` es `{Action, Scope (ip|email), Value}`. Recibe `now` del `Clock` del servicio, así el `FakeClock` también mueve las ventanas. Si alguna clave no tiene cuota, no se cuenta ninguna: un intento rechazado no gasta la cuota de la otra clave.
+- Puerto `app.RateLimiter`, en `identity/app/ports.go`: `Allow(now, keys...) (retryAfter, ok)` y `Refund(now, keys...)`. Cada `RateLimitKey` es `{Action, Scope (ip|email), Value}`. Recibe `now` del `Clock` del servicio, así el `FakeClock` también mueve las ventanas. Si alguna clave no tiene cuota, no se cuenta ninguna: un intento rechazado no gasta la cuota de la otra clave.
 - Adapter `identity/adapters/ratelimit.InMemory` con ventana fija por clave. La ventana arranca en el primer intento. Las ventanas vencidas se barren cada tanto, como mucho una vez por ventana. En el borde entre dos ventanas pueden pasar hasta 2× el límite.
 - El servicio controla el límite (`countAttempt`) después de validar el formato y antes de cualquier consulta a la DB. Así el 429 es igual exista o no el email. Los pedidos mal formados (400) no gastan cuota, porque no hashean ni mandan mails.
 - `Retry-After` va en segundos enteros, redondeado hacia arriba y como mínimo 1.
 - **Abierto:** cada flujo (register, login, resend-verification, forgot-password) tiene su propia cuota por IP y por email. La spec no dice si la cuota se comparte entre flujos.
-- **Abierto:** también cuentan los intentos exitosos. Con el default de 5/15m por email, un Usuario que inicia Sesión 6 veces en 15 minutos queda limitado.
+- **Resuelto:** en login, la cuota por email cuenta sólo los intentos fallidos y la cuota por IP cuenta todos. El intento por email se cuenta antes de verificar la password y se devuelve (`Refund`) si el login sale bien, así una ráfaga concurrente no se cuela antes del primer fallo. No abre enumeración: un email desconocido o sin verificar siempre falla, igual que una password incorrecta.
+- **Agregado:** reset-password se limita sólo por IP (no hay email). Hashea la password nueva antes de buscar el token, así que sin límite cualquiera podía gastar CPU y memoria con tokens inventados.
 - **Abierto (config):** `RATE_LIMIT_PER_IP` (default `20/15m`) y `RATE_LIMIT_PER_EMAIL` (default `5/15m`), con el formato `<intentos>/<ventana>`. La spec sólo dice que los umbrales vienen de config. Los defaults y el formato son míos.
-- **Abierto (deploy):** `SetTrustedProxies(nil)`. La IP es la del peer de la conexión, para que un cliente no elija su IP con `X-Forwarded-For`. Detrás de un reverse proxy todos los clientes compartirían la cuota por IP. Para eso haría falta configurar los proxies de confianza, que hoy no se puede. Tampoco se agrupan las IPv6 por /64.
-- No se limitan verify-email ni reset-password, porque sus tokens tienen 256 bits. Refresh tampoco.
+- **Resuelto (deploy):** `TRUSTED_PROXIES`, una lista de IPs y CIDRs separados por comas, vacía por defecto. Sólo se cree el `X-Forwarded-For` de esos peers; si no, la IP es la del peer de la conexión. Las IPv6 se cuentan por su /64.
+- No se limitan verify-email ni refresh: no hashean y sus tokens tienen 256 bits.
 - Harness: `e2e.WithRateLimits(perIP, perEmail)` arma el server con el limiter real y umbrales bajos. El default es el mismo limiter con `e2e.Unlimited`, en vez de un fake permisivo, para que el wiring real corra en todos los tests. Para inyectar otra implementación está `bootstrap.Options.RateLimiter`. El harness no lo expone, porque ningún test lo necesitó.
-- `e2e.Response` ahora expone `Header`.
-- Tests en `test/e2e/rate_limit_test.go`. Están comprobados con mutaciones: sin normalizar el email, sin clave por email, con `Retry-After` en 0, sin reiniciar la ventana, sin contar intentos y con un `retryAfter` fijo, falla el test correspondiente.
+- `e2e.Response` ahora expone `Header`. `e2e.WithTrustedProxies(cidrs...)`, `H.PostForwardedFor` y `API.LoginForwardedFor` sirven para los tests de proxies.
+- Tests en `test/e2e/rate_limit_test.go`. Están comprobados con mutaciones: sin normalizar el email, sin clave por email, con `Retry-After` en 0, sin reiniciar la ventana, sin contar intentos, con un `retryAfter` fijo, sin `Refund`, con IPv6 por /128 y sin proxies de confianza, falla el test correspondiente.

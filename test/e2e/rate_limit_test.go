@@ -48,18 +48,44 @@ func TestLoginIsLimitedPerNormalizedEmail(t *testing.T) {
 	d.API.Login("bob@x.com", "wrong password").ExpectStatus(http.StatusUnauthorized)
 }
 
+func TestSuccessfulLoginsDoNotSpendTheEmailQuota(t *testing.T) {
+	t.Parallel()
+	window := 15 * time.Minute
+	d := driver.New(t, e2e.WithRateLimits(e2e.Unlimited, e2e.RateLimit{Limit: 2, Window: window}))
+	alice := d.RegisterVerified("alice")
+	alice.Login()
+	alice.Login()
+
+	d.API.Login(alice.Email, "wrong password").ExpectStatus(http.StatusUnauthorized)
+	d.API.Login(alice.Email, "wrong password").ExpectStatus(http.StatusUnauthorized)
+
+	expectRateLimited(t, d.API.Login(alice.Email, alice.Password), window)
+}
+
+func TestSuccessfulLoginsSpendTheIPQuota(t *testing.T) {
+	t.Parallel()
+	window := 15 * time.Minute
+	d := driver.New(t, e2e.WithRateLimits(e2e.RateLimit{Limit: 2, Window: window}, e2e.Unlimited))
+	alice := d.RegisterVerified("alice")
+	alice.Login()
+
+	expectRateLimited(t, d.API.Login(alice.Email, alice.Password), window)
+}
+
 func TestRateLimitedClientMayRetryOnceTheWindowHasPassedAndIsLimitedAgain(t *testing.T) {
 	t.Parallel()
 	window := 15 * time.Minute
 	d := driver.New(t, e2e.WithRateLimits(e2e.Unlimited, e2e.RateLimit{Limit: 1, Window: window}))
-	alice := d.RegisterVerified("alice") // spends the email's only login
+	alice := d.RegisterVerified("alice")
+	d.API.Login(alice.Email, "wrong password").ExpectStatus(http.StatusUnauthorized)
 
 	expectRateLimited(t, d.API.Login(alice.Email, alice.Password), window)
 	d.H.Clock.Advance(window - time.Second)
 	expectRateLimited(t, d.API.Login(alice.Email, alice.Password), time.Second)
 
 	d.H.Clock.Advance(time.Second)
-	d.Login(alice.Email, alice.Password) // opens a new window
+	d.Login(alice.Email, alice.Password)
+	d.API.Login(alice.Email, "wrong password").ExpectStatus(http.StatusUnauthorized)
 
 	expectRateLimited(t, d.API.Login(alice.Email, alice.Password), window)
 }
@@ -68,7 +94,8 @@ func TestRateLimitedLoginLooksTheSameWhetherOrNotTheEmailExists(t *testing.T) {
 	t.Parallel()
 	window := 15 * time.Minute
 	d := driver.New(t, e2e.WithRateLimits(e2e.Unlimited, e2e.RateLimit{Limit: 1, Window: window}))
-	alice := d.RegisterVerified("alice") // spends alice's only login
+	alice := d.RegisterVerified("alice")
+	d.API.Login(alice.Email, "wrong password").ExpectStatus(http.StatusUnauthorized)
 	d.API.Login("nobody@example.com", "wrong password").ExpectStatus(http.StatusUnauthorized)
 
 	known := d.API.Login(alice.Email, alice.Password)
@@ -123,4 +150,59 @@ func TestMailSendingFlowsAreRateLimited(t *testing.T) {
 			flow.call(d.API, "Ana@X.com").ExpectStatus(http.StatusAccepted)
 		})
 	}
+}
+
+// Reset-password names no email, but hashes the new password before checking
+// the token, so guessing tokens is limited per IP to keep it from burning CPU.
+func TestResetPasswordIsLimitedPerIP(t *testing.T) {
+	t.Parallel()
+	window := 15 * time.Minute
+	d := driver.New(t, e2e.WithRateLimits(e2e.RateLimit{Limit: 2, Window: window}, e2e.Unlimited))
+	for _, token := range []string{"guess-1", "guess-2"} {
+		res := d.API.ResetPassword(token, "new password 123")
+		res.ExpectStatus(http.StatusBadRequest)
+		res.ExpectErrorCode("invalid_token")
+	}
+
+	expectRateLimited(t, d.API.ResetPassword("guess-3", "new password 123"), window)
+}
+
+// loopback is where the test client connects from, as a trusted proxy.
+var loopback = []string{"127.0.0.0/8", "::1/128"}
+
+func TestForwardedForIsIgnoredUnlessThePeerIsATrustedProxy(t *testing.T) {
+	t.Parallel()
+	window := 15 * time.Minute
+	d := driver.New(t, e2e.WithRateLimits(e2e.RateLimit{Limit: 1, Window: window}, e2e.Unlimited))
+	d.API.LoginForwardedFor("203.0.113.1", "ana@x.com", "wrong password").ExpectStatus(http.StatusUnauthorized)
+
+	expectRateLimited(t, d.API.LoginForwardedFor("203.0.113.2", "bob@x.com", "wrong password"), window)
+}
+
+func TestTrustedProxyForwardsEachClientsIP(t *testing.T) {
+	t.Parallel()
+	window := 15 * time.Minute
+	d := driver.New(t,
+		e2e.WithRateLimits(e2e.RateLimit{Limit: 1, Window: window}, e2e.Unlimited),
+		e2e.WithTrustedProxies(loopback...),
+	)
+	d.API.LoginForwardedFor("203.0.113.1", "ana@x.com", "wrong password").ExpectStatus(http.StatusUnauthorized)
+
+	expectRateLimited(t, d.API.LoginForwardedFor("203.0.113.1", "bob@x.com", "wrong password"), window)
+	d.API.LoginForwardedFor("203.0.113.2", "bob@x.com", "wrong password").ExpectStatus(http.StatusUnauthorized)
+}
+
+// An IPv6 client usually holds a whole /64 and can switch addresses within
+// it at will, so the /64 is what its quota is counted against.
+func TestIPv6ClientsShareTheQuotaOfTheirSlash64(t *testing.T) {
+	t.Parallel()
+	window := 15 * time.Minute
+	d := driver.New(t,
+		e2e.WithRateLimits(e2e.RateLimit{Limit: 1, Window: window}, e2e.Unlimited),
+		e2e.WithTrustedProxies(loopback...),
+	)
+	d.API.LoginForwardedFor("2001:db8:1:2::1", "ana@x.com", "wrong password").ExpectStatus(http.StatusUnauthorized)
+
+	expectRateLimited(t, d.API.LoginForwardedFor("2001:db8:1:2:ffff::9", "bob@x.com", "wrong password"), window)
+	d.API.LoginForwardedFor("2001:db8:1:3::1", "bob@x.com", "wrong password").ExpectStatus(http.StatusUnauthorized)
 }

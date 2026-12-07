@@ -120,6 +120,7 @@ const (
 	RateLimitLogin              RateLimitAction = "login"
 	RateLimitResendVerification RateLimitAction = "resend_verification"
 	RateLimitForgotPassword     RateLimitAction = "forgot_password"
+	RateLimitResetPassword      RateLimitAction = "reset_password"
 )
 
 // RateLimitKey names one quota: the attempts at Action by one client IP or
@@ -137,4 +138,7 @@ type RateLimiter interface {
 	// has quota, and reports ok. Otherwise it counts none and returns how
 	// long until all of them have quota again.
 	Allow(now time.Time, keys ...RateLimitKey) (retryAfter time.Duration, ok bool)
+	// Refund takes back one attempt Allow counted against each key, if its
+	// window is still open at now: for attempts that turned out not to count.
+	Refund(now time.Time, keys ...RateLimitKey)
 }

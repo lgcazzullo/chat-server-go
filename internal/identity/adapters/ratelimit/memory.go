@@ -71,6 +71,17 @@ func (l *InMemory) Allow(now time.Time, keys ...app.RateLimitKey) (time.Duration
 	return 0, true
 }
 
+func (l *InMemory) Refund(now time.Time, keys ...app.RateLimitKey) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, k := range keys {
+		if w, open := l.windows[k]; open && now.Before(w.resetAt) && w.count > 0 {
+			w.count--
+			l.windows[k] = w
+		}
+	}
+}
+
 // sweep drops expired windows at most once per longest rule window, so its
 // cost is spread over the attempts made meanwhile.
 func (l *InMemory) sweep(now time.Time) {

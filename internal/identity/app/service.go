@@ -60,7 +60,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) error {
 	if err != nil {
 		return err
 	}
-	if err := s.countAttempt(RateLimitRegister, in.ClientIP, email); err != nil {
+	if err := s.countAttempt(byIP(RateLimitRegister, in.ClientIP), byEmail(RateLimitRegister, email)); err != nil {
 		return err
 	}
 	// Usernames are public, so saying one is taken reveals nothing (spec story 5).
@@ -142,7 +142,7 @@ func (s *Service) ResendVerification(ctx context.Context, clientIP, rawEmail str
 	if err != nil {
 		return domain.FieldErrors{"email": err.Error()}
 	}
-	if err := s.countAttempt(RateLimitResendVerification, clientIP, email); err != nil {
+	if err := s.countAttempt(byIP(RateLimitResendVerification, clientIP), byEmail(RateLimitResendVerification, email)); err != nil {
 		return err
 	}
 	user, found, err := s.d.Users.FindByEmail(ctx, email)
@@ -172,7 +172,7 @@ func (s *Service) ForgotPassword(ctx context.Context, clientIP, rawEmail string)
 	if err != nil {
 		return domain.FieldErrors{"email": err.Error()}
 	}
-	if err := s.countAttempt(RateLimitForgotPassword, clientIP, email); err != nil {
+	if err := s.countAttempt(byIP(RateLimitForgotPassword, clientIP), byEmail(RateLimitForgotPassword, email)); err != nil {
 		return err
 	}
 	user, found, err := s.d.Users.FindByEmail(ctx, email)
@@ -226,13 +226,17 @@ type Tokens struct {
 // Login starts a new Sesión for a verified Usuario. An unknown email, a wrong
 // password and an unverified email all fail with domain.ErrInvalidCredentials,
 // after the same password hashing work (ADR-0005). Attempts are rate limited
-// per clientIP and per email.
+// per clientIP and, failed ones only, per email: the email quota stops
+// guessing a password, which a successful login is not.
 func (s *Service) Login(ctx context.Context, clientIP, rawEmail, password string) (Tokens, error) {
 	email, err := domain.ParseEmail(rawEmail)
 	if err != nil {
 		return Tokens{}, domain.FieldErrors{"email": err.Error()}
 	}
-	if err := s.countAttempt(RateLimitLogin, clientIP, email); err != nil {
+	// The email's attempt is counted up front and refunded on success, so
+	// concurrent guesses cannot all get through before the first one fails.
+	emailKey := byEmail(RateLimitLogin, email)
+	if err := s.countAttempt(byIP(RateLimitLogin, clientIP), emailKey); err != nil {
 		return Tokens{}, err
 	}
 	// No account has a password outside the policy, so there is nothing to
@@ -266,6 +270,7 @@ func (s *Service) Login(ctx context.Context, clientIP, rawEmail, password string
 	if err := s.d.Sessions.Create(ctx, session, refresh, user.PasswordHash); err != nil {
 		return Tokens{}, err
 	}
+	s.d.RateLimiter.Refund(s.d.Clock.Now(), emailKey)
 	return s.tokensFor(session, plainRefresh, now)
 }
 
@@ -357,12 +362,17 @@ func (s *Service) ChangePassword(ctx context.Context, p Principal, currentPasswo
 // token, sets newPassword, verifies the owner's email if it was not, and
 // revokes all its Sesiones (ADR-0004), publishing SessionRevoked for each.
 // An unknown, expired or used token fails with domain.ErrInvalidToken.
-func (s *Service) ResetPassword(ctx context.Context, token, newPassword string) error {
+// Attempts are rate limited per clientIP, since each one costs a password
+// hash before the token is checked.
+func (s *Service) ResetPassword(ctx context.Context, clientIP, token, newPassword string) error {
 	if err := domain.ValidatePassword(newPassword); err != nil {
 		return domain.FieldErrors{"new_password": err.Error()}
 	}
 	if token == "" {
 		return domain.ErrInvalidToken
+	}
+	if err := s.countAttempt(byIP(RateLimitResetPassword, clientIP)); err != nil {
+		return err
 	}
 	hash, err := s.d.Hasher.Hash(ctx, newPassword)
 	if err != nil {

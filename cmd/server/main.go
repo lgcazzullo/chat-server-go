@@ -2,7 +2,8 @@
 //
 // Configuration comes from the environment: DATABASE_URL (required),
 // JWT_SECRET (required, at least 32 bytes), HTTP_ADDR (default ":8080"),
-// RATE_LIMIT_PER_IP (default "20/15m") and RATE_LIMIT_PER_EMAIL (default "5/15m").
+// RATE_LIMIT_PER_IP (default "20/15m"), RATE_LIMIT_PER_EMAIL (default "5/15m")
+// and TRUSTED_PROXIES (comma-separated IPs and CIDRs, default none).
 // Pending migrations are applied at startup.
 package main
 
@@ -46,7 +47,8 @@ func run() error {
 	defer pool.Close()
 
 	handler, err := bootstrap.New(pool, bootstrap.Secrets{JWTSecret: cfg.JWTSecret}, bootstrap.Options{
-		RateLimiter: bootstrap.NewRateLimiter(cfg.RateLimitPerIP, cfg.RateLimitPerEmail),
+		RateLimiter:    bootstrap.NewRateLimiter(cfg.RateLimitPerIP, cfg.RateLimitPerEmail),
+		TrustedProxies: cfg.TrustedProxies,
 	})
 	if err != nil {
 		return err

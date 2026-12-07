@@ -52,6 +52,23 @@ func (h *H) PostJSONWithAuthorization(path, authorization string, body any) *Res
 	return h.postRaw(path, authorization, payload)
 }
 
+// PostForwardedFor issues a raw POST with body encoded as JSON, as if a
+// proxy forwarded it for forwardedFor (the X-Forwarded-For header).
+func (h *H) PostForwardedFor(path, forwardedFor string, body any) *Response {
+	h.t.Helper()
+	payload, err := json.Marshal(body)
+	if err != nil {
+		h.t.Fatalf("POST %s: encode body: %v", path, err)
+	}
+	req, err := http.NewRequest(http.MethodPost, h.baseURL+path, bytes.NewReader(payload))
+	if err != nil {
+		h.t.Fatalf("POST %s: %v", path, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-For", forwardedFor)
+	return h.do(req)
+}
+
 // PostRaw issues a POST with body sent verbatim as JSON, for contract tests
 // that need malformed payloads.
 func (h *H) PostRaw(path string, body []byte) *Response {
