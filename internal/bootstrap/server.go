@@ -13,6 +13,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	friendshiphttp "github.com/luiscazzullo/chat-server/internal/friendship/adapters/http"
+	friendshippg "github.com/luiscazzullo/chat-server/internal/friendship/adapters/pg"
+	friendship "github.com/luiscazzullo/chat-server/internal/friendship/app"
 	identityhttp "github.com/luiscazzullo/chat-server/internal/identity/adapters/http"
 	identitymail "github.com/luiscazzullo/chat-server/internal/identity/adapters/mail"
 	identitypg "github.com/luiscazzullo/chat-server/internal/identity/adapters/pg"
@@ -106,6 +109,12 @@ func New(pool *pgxpool.Pool, secrets Secrets, opts Options) (http.Handler, error
 	if err != nil {
 		return nil, err
 	}
+	friendshipSvc := friendship.NewService(friendship.Deps{
+		Repo:  friendshippg.NewFriendshipRepository(pool),
+		Users: userDirectory{identitySvc},
+		Clock: opts.Clock,
+		IDs:   shared.UUIDv7Generator{},
+	})
 
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
@@ -119,7 +128,9 @@ func New(pool *pgxpool.Pool, secrets Secrets, opts Options) (http.Handler, error
 
 	r.NoRoute(func(c *gin.Context) { httpx.WriteError(c, httpx.ErrNotFound) })
 	r.GET("/healthz", healthz(pool))
-	identityhttp.Register(r, identitySvc)
+	requireBearer := httpx.RequireBearer(accessTokens, opts.Clock)
+	identityhttp.Register(r, identitySvc, requireBearer)
+	friendshiphttp.Register(r, friendshipSvc, requireBearer)
 
 	return r, nil
 }

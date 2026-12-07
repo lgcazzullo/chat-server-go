@@ -8,6 +8,20 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type FriendRequest struct {
+	ID          pgtype.UUID
+	SenderID    pgtype.UUID
+	RecipientID pgtype.UUID
+	Status      string
+	CreatedAt   pgtype.Timestamptz
+}
+
+type Friendship struct {
+	UserA     pgtype.UUID
+	UserB     pgtype.UUID
+	CreatedAt pgtype.Timestamptz
+}
+
 type OneTimeToken struct {
 	TokenHash []byte
 	UserID    pgtype.UUID

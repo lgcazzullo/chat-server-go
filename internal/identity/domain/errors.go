@@ -28,7 +28,9 @@ var (
 	ErrRefreshTokenReused = fmt.Errorf("%w: already used", ErrInvalidRefreshToken)
 	// ErrUserNotFound is a Username no Usuario has.
 	ErrUserNotFound = errors.New("user not found")
-	// ErrUnauthenticated covers a missing, malformed or expired access token.
+	// ErrUnauthenticated is a validly signed access token whose Usuario no
+	// longer exists. A missing, malformed or expired one never reaches Identity:
+	// httpx.RequireBearer turns it away.
 	ErrUnauthenticated = errors.New("unauthenticated")
 )
 

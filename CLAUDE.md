@@ -8,7 +8,7 @@ Run everything through the `Makefile` (`make help` lists the targets). The `Make
 | `make db-up` / `make db-down` | Start / stop the local Postgres 16 from `compose.yaml` (data kept in the `pgdata` volume). Default URL: `postgres://chat:chat@localhost:5434/chat?sslmode=disable` (5434 to avoid other Postgres on 5432/5433); override with `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT`. |
 | `make db-reset` / `make db-logs` / `make db-psql` | Delete the data volume / follow logs / open `psql` in the container. |
 | `make build` | Build `bin/server`. |
-| `make generate` | Regenerate sqlc code (`internal/identity/adapters/pg/sqlcgen`) after editing migrations or `queries.sql`. Never hand-edit `sqlcgen/`. |
+| `make generate` | Regenerate sqlc code (each feature's `internal/<feature>/adapters/pg/sqlcgen`, as listed in `sqlc.yaml`) after editing migrations or a `queries.sql`. Never hand-edit `sqlcgen/`. |
 | `make test` | Run every in-process test (unit, arch, e2e); not the smoke test. |
 | `make test-arch` | Architecture rule tests only (fast, no database). |
 | `make test-e2e` | E2E suite. Starts Postgres with testcontainers (needs Docker), or uses `E2E_DATABASE_URL` if set, e.g. `make test-e2e E2E_DATABASE_URL='postgres:///postgres?host=/var/run/postgresql'`. Runs at most `TEST_PARALLEL` (default 4) tests at once, so the per-test servers' argon2id hashing does not exhaust memory; also applies to `make test` and `make check`. |
@@ -22,7 +22,7 @@ Run everything through the `Makefile` (`make help` lists the targets). The `Make
 
 ### Issue tracker
 
-Issues and specs live as local markdown files under `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
+Issues and specs live as local markdown files under `.scratch/<feature-slug>/`. Before starting or closing a ticket, read `docs/agents/issue-tracker.md`: closing one means ticking its checklist and adding an `**Implementado.**` block.
 
 ### Triage labels
 

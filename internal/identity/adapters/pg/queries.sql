@@ -12,6 +12,11 @@ SELECT id, email, username, password_hash, email_verified_at, status, created_at
 FROM users
 WHERE id = $1;
 
+-- name: FindUsersByIDs :many
+SELECT id, email, username, password_hash, email_verified_at, status, created_at
+FROM users
+WHERE id = ANY(sqlc.arg(ids)::uuid[]);
+
 -- name: FindUserByUsername :one
 SELECT id, email, username, password_hash, email_verified_at, status, created_at
 FROM users

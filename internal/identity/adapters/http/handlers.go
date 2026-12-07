@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/netip"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -25,7 +24,6 @@ var (
 	// email, so a login cannot be used to enumerate emails (ADR-0005).
 	errInvalidCredentials  = &httpx.Error{Status: http.StatusUnauthorized, Code: "invalid_credentials", Message: "email or password is incorrect"}
 	errInvalidRefreshToken = &httpx.Error{Status: http.StatusUnauthorized, Code: "invalid_refresh_token", Message: "refresh token is invalid, expired, already used or revoked"}
-	errUnauthorized        = &httpx.Error{Status: http.StatusUnauthorized, Code: "unauthorized", Message: "a valid bearer access token is required"}
 	errRateLimited         = &httpx.Error{Status: http.StatusTooManyRequests, Code: "rate_limited", Message: "too many attempts, retry later"}
 )
 
@@ -35,8 +33,9 @@ var accepted = gin.H{"status": "accepted"}
 
 type handlers struct{ svc *app.Service }
 
-// Register mounts the Identity routes on r.
-func Register(r gin.IRouter, svc *app.Service) {
+// Register mounts the Identity routes on r, the authenticated ones behind
+// requireBearer (httpx.RequireBearer).
+func Register(r gin.IRouter, svc *app.Service, requireBearer gin.HandlerFunc) {
 	h := handlers{svc: svc}
 	auth := r.Group("/auth")
 	auth.POST("/register", h.register)
@@ -47,7 +46,7 @@ func Register(r gin.IRouter, svc *app.Service) {
 	auth.POST("/forgot-password", h.forgotPassword)
 	auth.POST("/reset-password", h.resetPassword)
 
-	authed := r.Group("", h.requireBearer)
+	authed := r.Group("", requireBearer)
 	authed.GET("/me", h.me)
 	authed.GET("/users/:username", h.lookup)
 	authed.POST("/auth/logout", h.logout)
@@ -61,7 +60,7 @@ func (h handlers) register(c *gin.Context) {
 		Username string `json:"username"`
 		Password string `json:"password"`
 	}
-	if !bind(c, &body) {
+	if !httpx.BindJSON(c, &body) {
 		return
 	}
 	err := h.svc.Register(c.Request.Context(), app.RegisterInput{ClientIP: clientIP(c), Email: body.Email, Username: body.Username, Password: body.Password})
@@ -76,7 +75,7 @@ func (h handlers) verifyEmail(c *gin.Context) {
 	var body struct {
 		Token string `json:"token"`
 	}
-	if !bind(c, &body) {
+	if !httpx.BindJSON(c, &body) {
 		return
 	}
 	if err := h.svc.VerifyEmail(c.Request.Context(), body.Token); err != nil {
@@ -90,7 +89,7 @@ func (h handlers) resendVerification(c *gin.Context) {
 	var body struct {
 		Email string `json:"email"`
 	}
-	if !bind(c, &body) {
+	if !httpx.BindJSON(c, &body) {
 		return
 	}
 	if err := h.svc.ResendVerification(c.Request.Context(), clientIP(c), body.Email); err != nil {
@@ -104,7 +103,7 @@ func (h handlers) forgotPassword(c *gin.Context) {
 	var body struct {
 		Email string `json:"email"`
 	}
-	if !bind(c, &body) {
+	if !httpx.BindJSON(c, &body) {
 		return
 	}
 	if err := h.svc.ForgotPassword(c.Request.Context(), clientIP(c), body.Email); err != nil {
@@ -119,7 +118,7 @@ func (h handlers) resetPassword(c *gin.Context) {
 		Token       string `json:"token"`
 		NewPassword string `json:"new_password"`
 	}
-	if !bind(c, &body) {
+	if !httpx.BindJSON(c, &body) {
 		return
 	}
 	if err := h.svc.ResetPassword(c.Request.Context(), clientIP(c), body.Token, body.NewPassword); err != nil {
@@ -134,7 +133,7 @@ func (h handlers) login(c *gin.Context) {
 		Email    string `json:"email"`
 		Password string `json:"password"`
 	}
-	if !bind(c, &body) {
+	if !httpx.BindJSON(c, &body) {
 		return
 	}
 	t, err := h.svc.Login(c.Request.Context(), clientIP(c), body.Email, body.Password)
@@ -149,7 +148,7 @@ func (h handlers) refresh(c *gin.Context) {
 	var body struct {
 		RefreshToken string `json:"refresh_token"`
 	}
-	if !bind(c, &body) {
+	if !httpx.BindJSON(c, &body) {
 		return
 	}
 	t, err := h.svc.Refresh(c.Request.Context(), body.RefreshToken)
@@ -210,7 +209,7 @@ func (h handlers) changePassword(c *gin.Context) {
 		CurrentPassword string `json:"current_password"`
 		NewPassword     string `json:"new_password"`
 	}
-	if !bind(c, &body) {
+	if !httpx.BindJSON(c, &body) {
 		return
 	}
 	if err := h.svc.ChangePassword(c.Request.Context(), principal(c), body.CurrentPassword, body.NewPassword); err != nil {
@@ -220,44 +219,10 @@ func (h handlers) changePassword(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-const principalKey = "identity.principal"
-
-// requireBearer authenticates the request's access token and makes its
-// Usuario and Sesión available to later handlers through principal.
-func (h handlers) requireBearer(c *gin.Context) {
-	scheme, token, ok := strings.Cut(c.GetHeader("Authorization"), " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" {
-		httpx.WriteError(c, errUnauthorized)
-		return
-	}
-	p, err := h.svc.Authenticate(token)
-	if err != nil {
-		writeError(c, err)
-		return
-	}
-	c.Set(principalKey, p)
-	c.Next()
-}
-
 // principal is who the request acts for. Only valid behind requireBearer.
 func principal(c *gin.Context) app.Principal {
-	return c.MustGet(principalKey).(app.Principal)
-}
-
-// bind decodes the JSON body into dst, answering payload_too_large if it
-// exceeds the body limit and validation_error if it is malformed.
-func bind(c *gin.Context, dst any) bool {
-	err := c.ShouldBindJSON(dst)
-	var tooLarge *http.MaxBytesError
-	switch {
-	case err == nil:
-		return true
-	case errors.As(err, &tooLarge):
-		httpx.WriteError(c, httpx.ErrPayloadTooLarge)
-	default:
-		httpx.WriteError(c, httpx.Validation(map[string]string{"body": "must be a JSON object"}))
-	}
-	return false
+	p := httpx.PrincipalOf(c)
+	return app.Principal{UserID: p.UserID, SessionID: p.SessionID}
 }
 
 func writeError(c *gin.Context, err error) {
@@ -282,7 +247,7 @@ func writeError(c *gin.Context, err error) {
 	case errors.Is(err, domain.ErrUserNotFound):
 		httpx.WriteError(c, httpx.ErrNotFound)
 	case errors.Is(err, domain.ErrUnauthenticated):
-		httpx.WriteError(c, errUnauthorized)
+		httpx.WriteError(c, httpx.ErrUnauthorized)
 	default:
 		httpx.WriteError(c, err)
 	}

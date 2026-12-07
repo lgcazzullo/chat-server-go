@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/luiscazzullo/chat-server/test/e2e"
 )
@@ -385,4 +386,38 @@ func decode(t *testing.T, res *e2e.Response, dst any) {
 	if err := json.Unmarshal(res.Body, dst); err != nil {
 		t.Fatalf("decode response: %v; body: %s", err, res.Body)
 	}
+}
+
+// FriendRequest is an open Solicitud de amistad as its sender sees it: always
+// pending, since a Rechazo silencioso is never revealed (ADR-0006).
+type FriendRequest struct {
+	ID        string        `json:"id"`
+	To        PublicProfile `json:"to"`
+	Status    string        `json:"status"`
+	CreatedAt time.Time     `json:"created_at"`
+}
+
+// SendFriendRequest sends a Solicitud de amistad to to, failing the test unless
+// the server creates it.
+func (u *User) SendFriendRequest(to *User) FriendRequest {
+	u.d.t.Helper()
+	res := u.d.API.SendFriendRequest(u.Session.AccessToken, to.Me().ID)
+	res.ExpectStatus(http.StatusCreated)
+	var r FriendRequest
+	decode(u.d.t, res, &r)
+	return r
+}
+
+// SendFriendRequest calls POST /friend-requests for userID with accessToken as Bearer.
+func (a API) SendFriendRequest(accessToken, userID string) *e2e.Response {
+	a.t.Helper()
+	return a.SendFriendRequestWithAuthorization("Bearer "+accessToken, map[string]string{"user_id": userID})
+}
+
+// SendFriendRequestWithAuthorization calls POST /friend-requests with body
+// encoded as JSON and authorization as the verbatim Authorization header;
+// empty sends none.
+func (a API) SendFriendRequestWithAuthorization(authorization string, body any) *e2e.Response {
+	a.t.Helper()
+	return a.h.PostJSONWithAuthorization("/friend-requests", authorization, body)
 }

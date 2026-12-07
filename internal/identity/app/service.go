@@ -409,16 +409,6 @@ type Principal struct {
 	SessionID shared.SessionID
 }
 
-// Authenticate checks an access token without going to the database
-// (ADR-0004). Any invalid token fails with domain.ErrUnauthenticated.
-func (s *Service) Authenticate(token string) (Principal, error) {
-	userID, sessionID, err := s.d.AccessTokens.Verify(token, s.d.Clock.Now())
-	if err != nil {
-		return Principal{}, domain.ErrUnauthenticated
-	}
-	return Principal{UserID: userID, SessionID: sessionID}, nil
-}
-
 // PublicProfile is what any Usuario with a Sesión may see of another: never
 // the Email de acceso (ADR-0002). It holds only shared and built-in types, so
 // a port another feature declares (ADR-0001) can be satisfied from it in
@@ -445,6 +435,31 @@ func (s *Service) LookupByUsername(ctx context.Context, rawUsername string) (Pub
 		return PublicProfile{}, domain.ErrUserNotFound
 	}
 	return PublicProfile{ID: user.ID, Username: user.Username.String()}, nil
+}
+
+// IsVerifiedUser reports whether id is a Usuario who verified its email.
+// Other features treat an unverified Usuario as one that does not exist
+// (ADR-0006).
+func (s *Service) IsVerifiedUser(ctx context.Context, id shared.UserID) (bool, error) {
+	user, found, err := s.d.Users.FindByID(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	return found && user.EmailVerified(), nil
+}
+
+// PublicProfiles returns the public profile of each Usuario in ids, keyed by
+// its ID, leaving out ids no Usuario has.
+func (s *Service) PublicProfiles(ctx context.Context, ids []shared.UserID) (map[shared.UserID]PublicProfile, error) {
+	users, err := s.d.Users.FindByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	profiles := make(map[shared.UserID]PublicProfile, len(users))
+	for _, u := range users {
+		profiles[u.ID] = PublicProfile{ID: u.ID, Username: u.Username.String()}
+	}
+	return profiles, nil
 }
 
 // GetMe returns the Usuario p acts for.

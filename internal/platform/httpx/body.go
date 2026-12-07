@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -18,4 +19,21 @@ func LimitBody(limit int64) gin.HandlerFunc {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 		c.Next()
 	}
+}
+
+// BindJSON decodes the JSON body into dst, answering ErrPayloadTooLarge if it
+// exceeds the body limit and a validation_error if it is malformed. It
+// reports whether the handler may go on.
+func BindJSON(c *gin.Context, dst any) bool {
+	err := c.ShouldBindJSON(dst)
+	var tooLarge *http.MaxBytesError
+	switch {
+	case err == nil:
+		return true
+	case errors.As(err, &tooLarge):
+		WriteError(c, ErrPayloadTooLarge)
+	default:
+		WriteError(c, Validation(map[string]string{"body": "must be a JSON object"}))
+	}
+	return false
 }

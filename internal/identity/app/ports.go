@@ -19,6 +19,9 @@ type UserRepository interface {
 	FindByEmail(ctx context.Context, email domain.Email) (u domain.User, found bool, err error)
 	// FindByID reports found=false when no user has id.
 	FindByID(ctx context.Context, id shared.UserID) (u domain.User, found bool, err error)
+	// FindByIDs returns the users with any of ids, in no particular order,
+	// leaving out ids no user has.
+	FindByIDs(ctx context.Context, ids []shared.UserID) ([]domain.User, error)
 	// FindByUsername reports found=false when no user has username.
 	FindByUsername(ctx context.Context, username domain.Username) (u domain.User, found bool, err error)
 	UsernameExists(ctx context.Context, username domain.Username) (bool, error)
@@ -74,12 +77,10 @@ type PasswordHasher interface {
 	Verify(ctx context.Context, encoded, password string) (bool, error)
 }
 
-// AccessTokenIssuer signs and checks the short-lived access tokens (ADR-0004).
+// AccessTokenIssuer signs the short-lived access tokens (ADR-0004). Checking
+// them is not Identity's: every feature does it through httpx.RequireBearer.
 type AccessTokenIssuer interface {
 	Issue(userID shared.UserID, sessionID shared.SessionID, expiresAt time.Time) (string, error)
-	// Verify returns the token's Usuario and Sesión, or an error if the token
-	// is malformed, forged or expired at now.
-	Verify(token string, now time.Time) (shared.UserID, shared.SessionID, error)
 }
 
 type MailKind string
