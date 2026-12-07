@@ -5,7 +5,9 @@ package http
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -23,6 +25,7 @@ var (
 	errInvalidCredentials  = &httpx.Error{Status: http.StatusUnauthorized, Code: "invalid_credentials", Message: "email or password is incorrect"}
 	errInvalidRefreshToken = &httpx.Error{Status: http.StatusUnauthorized, Code: "invalid_refresh_token", Message: "refresh token is invalid, expired, already used or revoked"}
 	errUnauthorized        = &httpx.Error{Status: http.StatusUnauthorized, Code: "unauthorized", Message: "a valid bearer access token is required"}
+	errRateLimited         = &httpx.Error{Status: http.StatusTooManyRequests, Code: "rate_limited", Message: "too many attempts, retry later"}
 )
 
 // accepted is the body of every 202, identical whether or not an email
@@ -60,7 +63,7 @@ func (h handlers) register(c *gin.Context) {
 	if !bind(c, &body) {
 		return
 	}
-	err := h.svc.Register(c.Request.Context(), app.RegisterInput{Email: body.Email, Username: body.Username, Password: body.Password})
+	err := h.svc.Register(c.Request.Context(), app.RegisterInput{ClientIP: c.ClientIP(), Email: body.Email, Username: body.Username, Password: body.Password})
 	if err != nil {
 		writeError(c, err)
 		return
@@ -89,7 +92,7 @@ func (h handlers) resendVerification(c *gin.Context) {
 	if !bind(c, &body) {
 		return
 	}
-	if err := h.svc.ResendVerification(c.Request.Context(), body.Email); err != nil {
+	if err := h.svc.ResendVerification(c.Request.Context(), c.ClientIP(), body.Email); err != nil {
 		writeError(c, err)
 		return
 	}
@@ -103,7 +106,7 @@ func (h handlers) forgotPassword(c *gin.Context) {
 	if !bind(c, &body) {
 		return
 	}
-	if err := h.svc.ForgotPassword(c.Request.Context(), body.Email); err != nil {
+	if err := h.svc.ForgotPassword(c.Request.Context(), c.ClientIP(), body.Email); err != nil {
 		writeError(c, err)
 		return
 	}
@@ -133,7 +136,7 @@ func (h handlers) login(c *gin.Context) {
 	if !bind(c, &body) {
 		return
 	}
-	t, err := h.svc.Login(c.Request.Context(), body.Email, body.Password)
+	t, err := h.svc.Login(c.Request.Context(), c.ClientIP(), body.Email, body.Password)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -258,9 +261,13 @@ func bind(c *gin.Context, dst any) bool {
 
 func writeError(c *gin.Context, err error) {
 	var fe domain.FieldErrors
+	var limited *app.RateLimitedError
 	switch {
 	case errors.As(err, &fe):
 		httpx.WriteError(c, httpx.Validation(fe))
+	case errors.As(err, &limited):
+		c.Header("Retry-After", retryAfterSeconds(limited.RetryAfter))
+		httpx.WriteError(c, errRateLimited)
 	case errors.Is(err, domain.ErrUsernameTaken):
 		httpx.WriteError(c, errUsernameTaken)
 	case errors.Is(err, domain.ErrUsernameReserved):
@@ -278,4 +285,11 @@ func writeError(c *gin.Context, err error) {
 	default:
 		httpx.WriteError(c, err)
 	}
+}
+
+// retryAfterSeconds renders d as Retry-After's whole seconds, rounded up so
+// a client that waits that long finds quota, and at least 1.
+func retryAfterSeconds(d time.Duration) string {
+	secs := int((d + time.Second - 1) / time.Second)
+	return strconv.Itoa(max(secs, 1))
 }

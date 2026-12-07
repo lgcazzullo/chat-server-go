@@ -4,7 +4,7 @@ Run everything through the `Makefile` (`make help` lists the targets). The `Make
 
 | Command | What it does |
 | --- | --- |
-| `make run DATABASE_URL=postgres://... JWT_SECRET=...` | Run the server. Applies pending migrations at startup. `JWT_SECRET` signs access tokens and must be at least 32 bytes. `HTTP_ADDR` defaults to `:8080`. |
+| `make run DATABASE_URL=postgres://... JWT_SECRET=...` | Run the server. Applies pending migrations at startup. `JWT_SECRET` signs access tokens and must be at least 32 bytes. `HTTP_ADDR` defaults to `:8080`. `RATE_LIMIT_PER_IP` (default `20/15m`) and `RATE_LIMIT_PER_EMAIL` (default `5/15m`) cap register, login, resend-verification and forgot-password attempts, as `<attempts>/<window>`. |
 | `make db-up` / `make db-down` | Start / stop the local Postgres 16 from `compose.yaml` (data kept in the `pgdata` volume). Default URL: `postgres://chat:chat@localhost:5434/chat?sslmode=disable` (5434 to avoid other Postgres on 5432/5433); override with `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT`. |
 | `make db-reset` / `make db-logs` / `make db-psql` | Delete the data volume / follow logs / open `psql` in the container. |
 | `make build` | Build `bin/server`. |

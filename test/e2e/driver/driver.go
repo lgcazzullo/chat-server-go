@@ -27,10 +27,10 @@ type Driver struct {
 	API API
 }
 
-// New starts a fresh, isolated server for the test.
-func New(t *testing.T) *Driver {
+// New starts a fresh, isolated server for the test, built with opts.
+func New(t *testing.T, opts ...e2e.Option) *Driver {
 	t.Helper()
-	h := e2e.New(t)
+	h := e2e.New(t, opts...)
 	return &Driver{t: t, H: h, API: API{t: t, h: h}}
 }
 

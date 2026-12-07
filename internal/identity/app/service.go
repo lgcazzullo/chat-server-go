@@ -19,6 +19,7 @@ type Deps struct {
 	Hasher       PasswordHasher
 	AccessTokens AccessTokenIssuer
 	Mailer       Mailer
+	RateLimiter  RateLimiter
 	Events       shared.EventPublisher
 	Clock        shared.Clock
 	IDs          shared.IDGenerator
@@ -43,6 +44,8 @@ func NewService(ctx context.Context, d Deps) (*Service, error) {
 }
 
 type RegisterInput struct {
+	// ClientIP is who registers, for rate limiting.
+	ClientIP string
 	Email    string
 	Username string
 	Password string
@@ -51,9 +54,13 @@ type RegisterInput struct {
 // Register creates an unverified Usuario and mails a verification token. An
 // email already in use gets the same outcome as a new one, so the caller
 // cannot tell them apart; its owner is warned by mail instead (ADR-0005).
+// Attempts are rate limited per client IP and per email.
 func (s *Service) Register(ctx context.Context, in RegisterInput) error {
 	email, username, err := parseRegistration(in)
 	if err != nil {
+		return err
+	}
+	if err := s.countAttempt(RateLimitRegister, in.ClientIP, email); err != nil {
 		return err
 	}
 	// Usernames are public, so saying one is taken reveals nothing (spec story 5).
@@ -128,11 +135,15 @@ func (s *Service) VerifyEmail(ctx context.Context, token string) error {
 
 // ResendVerification mails a fresh verification token, invalidating earlier
 // ones, if email belongs to an unverified Usuario. The outcome is the same
-// whether or not it does (ADR-0005).
-func (s *Service) ResendVerification(ctx context.Context, rawEmail string) error {
+// whether or not it does (ADR-0005). Attempts are rate limited per clientIP
+// and per email.
+func (s *Service) ResendVerification(ctx context.Context, clientIP, rawEmail string) error {
 	email, err := domain.ParseEmail(rawEmail)
 	if err != nil {
 		return domain.FieldErrors{"email": err.Error()}
+	}
+	if err := s.countAttempt(RateLimitResendVerification, clientIP, email); err != nil {
+		return err
 	}
 	user, found, err := s.d.Users.FindByEmail(ctx, email)
 	if err != nil {
@@ -154,11 +165,15 @@ func (s *Service) ResendVerification(ctx context.Context, rawEmail string) error
 
 // ForgotPassword mails a recovery token to email, invalidating earlier ones,
 // if it belongs to a Usuario, verified or not. The outcome is the same whether
-// or not it does (ADR-0005).
-func (s *Service) ForgotPassword(ctx context.Context, rawEmail string) error {
+// or not it does (ADR-0005). Attempts are rate limited per clientIP and per
+// email.
+func (s *Service) ForgotPassword(ctx context.Context, clientIP, rawEmail string) error {
 	email, err := domain.ParseEmail(rawEmail)
 	if err != nil {
 		return domain.FieldErrors{"email": err.Error()}
+	}
+	if err := s.countAttempt(RateLimitForgotPassword, clientIP, email); err != nil {
+		return err
 	}
 	user, found, err := s.d.Users.FindByEmail(ctx, email)
 	if err != nil {
@@ -210,11 +225,15 @@ type Tokens struct {
 
 // Login starts a new Sesión for a verified Usuario. An unknown email, a wrong
 // password and an unverified email all fail with domain.ErrInvalidCredentials,
-// after the same password hashing work (ADR-0005).
-func (s *Service) Login(ctx context.Context, rawEmail, password string) (Tokens, error) {
+// after the same password hashing work (ADR-0005). Attempts are rate limited
+// per clientIP and per email.
+func (s *Service) Login(ctx context.Context, clientIP, rawEmail, password string) (Tokens, error) {
 	email, err := domain.ParseEmail(rawEmail)
 	if err != nil {
 		return Tokens{}, domain.FieldErrors{"email": err.Error()}
+	}
+	if err := s.countAttempt(RateLimitLogin, clientIP, email); err != nil {
+		return Tokens{}, err
 	}
 	// No account has a password outside the policy, so there is nothing to
 	// hash. Skipping it depends only on the input, not on whether the email

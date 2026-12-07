@@ -17,6 +17,7 @@ var client = &http.Client{Timeout: 10 * time.Second}
 type Response struct {
 	t      *testing.T
 	Status int
+	Header http.Header
 	Body   []byte
 }
 
@@ -102,7 +103,7 @@ func (h *H) do(req *http.Request) *Response {
 	if err != nil {
 		h.t.Fatalf("%s %s: read body: %v", req.Method, req.URL.Path, err)
 	}
-	return &Response{t: h.t, Status: res.StatusCode, Body: body}
+	return &Response{t: h.t, Status: res.StatusCode, Header: res.Header, Body: body}
 }
 
 func (r *Response) ExpectStatus(want int) {
