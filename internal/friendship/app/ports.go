@@ -9,10 +9,29 @@ import (
 	"github.com/luiscazzullo/chat-server/internal/shared"
 )
 
-// FriendshipRepository stores Solicitudes de amistad and Amistades.
+// FriendshipRepository stores Solicitudes de amistad and Amistades. Every
+// write goes through InPair, so writes on one pair of Usuarios are serialized.
 type FriendshipRepository interface {
+	// FindRequest returns the open Solicitud id, if there is one. It takes no
+	// lock: use it to learn the pair, then read it again inside InPair.
+	FindRequest(ctx context.Context, id domain.RequestID) (domain.FriendRequest, bool, error)
+	// InPair runs fn in one transaction holding the lock on pair, so no other
+	// write on the pair runs until it ends. It commits if fn returns nil and
+	// rolls back otherwise, returning fn's error as is.
+	InPair(ctx context.Context, pair domain.Pair, fn func(PairTx) error) error
+}
+
+// PairTx is what a transaction holding the lock on one pair may do.
+type PairTx interface {
+	FindRequest(ctx context.Context, id domain.RequestID) (domain.FriendRequest, bool, error)
 	// CreateRequest stores a new open Solicitud.
 	CreateRequest(ctx context.Context, r domain.FriendRequest) error
+	// DeleteRequest closes the open Solicitud id.
+	DeleteRequest(ctx context.Context, id domain.RequestID) error
+	// AreFriends reports whether the locked pair is an Amistad.
+	AreFriends(ctx context.Context) (bool, error)
+	// CreateFriendship stores a new Amistad.
+	CreateFriendship(ctx context.Context, f domain.Friendship) error
 }
 
 // PublicProfile is what any Usuario may see of another.

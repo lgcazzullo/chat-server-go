@@ -11,6 +11,50 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const deleteFriendRequest = `-- name: DeleteFriendRequest :exec
+DELETE FROM friend_requests WHERE id = $1
+`
+
+func (q *Queries) DeleteFriendRequest(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteFriendRequest, id)
+	return err
+}
+
+const findFriendRequest = `-- name: FindFriendRequest :one
+SELECT id, sender_id, recipient_id, status, created_at
+FROM friend_requests
+WHERE id = $1
+`
+
+func (q *Queries) FindFriendRequest(ctx context.Context, id pgtype.UUID) (FriendRequest, error) {
+	row := q.db.QueryRow(ctx, findFriendRequest, id)
+	var i FriendRequest
+	err := row.Scan(
+		&i.ID,
+		&i.SenderID,
+		&i.RecipientID,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const friendshipExists = `-- name: FriendshipExists :one
+SELECT EXISTS (SELECT 1 FROM friendships WHERE user_a = $1 AND user_b = $2)
+`
+
+type FriendshipExistsParams struct {
+	UserA pgtype.UUID
+	UserB pgtype.UUID
+}
+
+func (q *Queries) FriendshipExists(ctx context.Context, arg FriendshipExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, friendshipExists, arg.UserA, arg.UserB)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertFriendRequest = `-- name: InsertFriendRequest :exec
 INSERT INTO friend_requests (id, sender_id, recipient_id, status, created_at)
 VALUES ($1, $2, $3, $4, $5)
@@ -32,5 +76,44 @@ func (q *Queries) InsertFriendRequest(ctx context.Context, arg InsertFriendReque
 		arg.Status,
 		arg.CreatedAt,
 	)
+	return err
+}
+
+const insertFriendship = `-- name: InsertFriendship :exec
+INSERT INTO friendships (user_a, user_b, created_at)
+VALUES ($1, $2, $3)
+`
+
+type InsertFriendshipParams struct {
+	UserA     pgtype.UUID
+	UserB     pgtype.UUID
+	CreatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) InsertFriendship(ctx context.Context, arg InsertFriendshipParams) error {
+	_, err := q.db.Exec(ctx, insertFriendship, arg.UserA, arg.UserB, arg.CreatedAt)
+	return err
+}
+
+const lockPair = `-- name: LockPair :exec
+SELECT pg_advisory_xact_lock(
+    hashtextextended(
+        least($1::uuid, $2::uuid)::text || ':' ||
+        greatest($1::uuid, $2::uuid)::text,
+        0
+    )
+)
+`
+
+type LockPairParams struct {
+	UserA pgtype.UUID
+	UserB pgtype.UUID
+}
+
+// Serializes every write on a pair of Usuarios until the transaction ends.
+// The key hashes the canonical pair, ordered here as well, so either order
+// of the arguments takes the same lock.
+func (q *Queries) LockPair(ctx context.Context, arg LockPairParams) error {
+	_, err := q.db.Exec(ctx, lockPair, arg.UserA, arg.UserB)
 	return err
 }
