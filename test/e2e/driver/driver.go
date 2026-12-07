@@ -172,6 +172,12 @@ func (d *Driver) RevokedSessions() []RevokedSession {
 	return out
 }
 
+// PublishedEvents returns how many events of any kind the server has
+// published so far.
+func (d *Driver) PublishedEvents() int {
+	return d.H.Events.Count()
+}
+
 // Session is what a login hands the client.
 type Session struct {
 	ID           string

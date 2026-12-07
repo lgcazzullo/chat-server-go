@@ -34,11 +34,11 @@ func TestUnfriendPublishesNoEvent(t *testing.T) {
 	alice := d.RegisterVerified("alice")
 	bob := d.RegisterVerified("bob")
 	d.MakeFriends(alice, bob)
-	before := d.H.Events.Count()
+	before := d.PublishedEvents()
 
 	alice.Unfriend(bob)
 
-	if after := d.H.Events.Count(); after != before {
+	if after := d.PublishedEvents(); after != before {
 		t.Fatalf("%d events published by Unfriend, want none", after-before)
 	}
 }
@@ -46,31 +46,29 @@ func TestUnfriendPublishesNoEvent(t *testing.T) {
 // After an Unfriend either Usuario may request again, and if the Amistad is
 // formed again its "friends since" is the new date (spec story 21).
 func TestAfterUnfriendEitherMayRequestAgain(t *testing.T) {
-	for name, requesterIsUnfriender := range map[string]bool{
-		"who unfriended":     true,
-		"who was unfriended": false,
+	for name, c := range map[string]struct{ from, to string }{
+		"who unfriended":     {from: "alice", to: "bob"},
+		"who was unfriended": {from: "bob", to: "alice"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			d := driver.New(t)
-			alice := d.RegisterVerified("alice")
-			bob := d.RegisterVerified("bob")
+			users := map[string]*driver.User{"alice": d.RegisterVerified("alice"), "bob": d.RegisterVerified("bob")}
+			alice, bob := users["alice"], users["bob"]
 			first := d.MakeFriends(alice, bob)
 			alice.Unfriend(bob)
 			d.H.Clock.Advance(time.Minute)
-			requester, recipient := alice, bob
-			if !requesterIsUnfriender {
-				requester, recipient = bob, alice
-			}
+			from, to := users[c.from], users[c.to]
 
-			again := requester.SendFriendRequest(recipient) // 201
-			formed := recipient.Accept(again)
+			formed := to.Accept(from.SendFriendRequest(to)) // the request is a 201
 
 			if !formed.Since.After(first.Since) {
 				t.Fatalf("since = %v, want after the first Amistad's %v", formed.Since, first.Since)
 			}
-			if got := requester.Friends(); len(got) != 1 || !got[0].Since.Equal(formed.Since) {
-				t.Fatalf("%s's friends = %+v, want one since %v", requester.Me().Username, got, formed.Since)
+			for _, u := range []*driver.User{alice, bob} {
+				if got := u.Friends(); len(got) != 1 || !got[0].Since.Equal(formed.Since) {
+					t.Fatalf("%s's friends = %+v, want one since %v", u.Me().Username, got, formed.Since)
+				}
 			}
 		})
 	}
@@ -119,13 +117,12 @@ func TestUnfriendingTwiceIsNotFound(t *testing.T) {
 	d.MakeFriends(alice, bob)
 	alice.Unfriend(bob)
 
-	for name, u := range map[string]*driver.User{"who unfriended": alice, "the other": bob} {
+	for name, c := range map[string]struct{ actor, friend *driver.User }{
+		"who unfriended": {actor: alice, friend: bob},
+		"the other":      {actor: bob, friend: alice},
+	} {
 		t.Run(name, func(t *testing.T) {
-			other := bob
-			if u == bob {
-				other = alice
-			}
-			res := d.API.Unfriend(u.Session.AccessToken, other.Me().ID)
+			res := d.API.Unfriend(c.actor.Session.AccessToken, c.friend.Me().ID)
 
 			res.ExpectStatus(http.StatusNotFound)
 			res.ExpectErrorCode("not_found")
