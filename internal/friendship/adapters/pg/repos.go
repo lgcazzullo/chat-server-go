@@ -119,6 +119,17 @@ func (t pairTx) CreateFriendship(ctx context.Context, f domain.Friendship) error
 	return nil
 }
 
+func (t pairTx) DeleteFriendship(ctx context.Context) (bool, error) {
+	n, err := t.q.DeleteFriendship(ctx, sqlcgen.DeleteFriendshipParams{
+		UserA: userIDParam(t.pair.A),
+		UserB: userIDParam(t.pair.B),
+	})
+	if err != nil {
+		return false, fmt.Errorf("pg: delete friendship: %w", err)
+	}
+	return n > 0, nil
+}
+
 // ListFriendships reads the Amistades of user, newest first, after the
 // cursor if any.
 func (r *FriendshipRepository) ListFriendships(ctx context.Context, user shared.UserID, after *domain.Cursor, limit int) ([]domain.Friendship, error) {

@@ -20,6 +20,23 @@ func (q *Queries) DeleteFriendRequest(ctx context.Context, id pgtype.UUID) error
 	return err
 }
 
+const deleteFriendship = `-- name: DeleteFriendship :execrows
+DELETE FROM friendships WHERE user_a = $1 AND user_b = $2
+`
+
+type DeleteFriendshipParams struct {
+	UserA pgtype.UUID
+	UserB pgtype.UUID
+}
+
+func (q *Queries) DeleteFriendship(ctx context.Context, arg DeleteFriendshipParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteFriendship, arg.UserA, arg.UserB)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const findFriendRequest = `-- name: FindFriendRequest :one
 SELECT id, sender_id, recipient_id, status, created_at
 FROM friend_requests

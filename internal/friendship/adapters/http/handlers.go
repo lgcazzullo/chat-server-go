@@ -28,6 +28,7 @@ func Register(r gin.IRouter, svc *app.Service, requireBearer gin.HandlerFunc) {
 	authed.POST("/friend-requests/:id/reject", h.rejectRequest)
 	authed.DELETE("/friend-requests/:id", h.cancelRequest)
 	authed.GET("/friends", h.listFriends)
+	authed.DELETE("/friends/:user_id", h.unfriend)
 	authed.GET("/friend-requests/incoming", h.listIncoming)
 	authed.GET("/friend-requests/outgoing", h.listOutgoing)
 }
@@ -106,6 +107,14 @@ func (h handlers) cancelRequest(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
+func (h handlers) unfriend(c *gin.Context) {
+	if err := h.svc.Unfriend(c.Request.Context(), httpx.PrincipalOf(c).UserID, c.Param("user_id")); err != nil {
+		writeError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
 // pageJSON is a page of a list. NextCursor is null on the last page.
 type pageJSON[T any] struct {
 	Items      []T     `json:"items"`
@@ -170,7 +179,8 @@ func writeError(c *gin.Context, err error) {
 		httpx.WriteError(c, httpx.Validation(map[string]string{"user_id": err.Error()}))
 	case errors.Is(err, domain.ErrInvalidCursor):
 		httpx.WriteError(c, httpx.Validation(map[string]string{"cursor": err.Error()}))
-	case errors.Is(err, domain.ErrUserNotFound), errors.Is(err, domain.ErrRequestNotFound):
+	case errors.Is(err, domain.ErrUserNotFound), errors.Is(err, domain.ErrRequestNotFound),
+		errors.Is(err, domain.ErrFriendNotFound):
 		httpx.WriteError(c, httpx.ErrNotFound)
 	case errors.Is(err, domain.ErrAlreadyFriends):
 		httpx.WriteError(c, errAlreadyFriends)

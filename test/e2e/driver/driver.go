@@ -172,6 +172,12 @@ func (d *Driver) RevokedSessions() []RevokedSession {
 	return out
 }
 
+// PublishedEvents returns how many events of any kind the server has
+// published so far.
+func (d *Driver) PublishedEvents() int {
+	return d.H.Events.Count()
+}
+
 // Session is what a login hands the client.
 type Session struct {
 	ID           string
@@ -502,6 +508,19 @@ func (u *User) Cancel(r FriendRequest) {
 func (a API) CancelFriendRequest(accessToken, requestID string) *e2e.Response {
 	a.t.Helper()
 	return a.h.DeleteWithAuthorization("/friend-requests/"+url.PathEscape(requestID), "Bearer "+accessToken)
+}
+
+// Unfriend ends u's Amistad with friend, failing the test unless the server
+// answers 204. friend is never told (ADR-0006).
+func (u *User) Unfriend(friend *User) {
+	u.d.t.Helper()
+	u.d.API.Unfriend(u.Session.AccessToken, friend.Me().ID).ExpectStatus(http.StatusNoContent)
+}
+
+// Unfriend calls DELETE /friends/:user_id with accessToken as Bearer.
+func (a API) Unfriend(accessToken, userID string) *e2e.Response {
+	a.t.Helper()
+	return a.h.DeleteWithAuthorization("/friends/"+url.PathEscape(userID), "Bearer "+accessToken)
 }
 
 // Page is one page of a list, newest first. NextCursor is empty on the last page.

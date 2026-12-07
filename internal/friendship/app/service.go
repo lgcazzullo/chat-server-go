@@ -225,6 +225,28 @@ func (s *Service) CancelRequest(ctx context.Context, me shared.UserID, rawID str
 	})
 }
 
+// Unfriend ends, on behalf of me, my Amistad with the Usuario whose ID is
+// rawFriend, without telling them (ADR-0006); either of us may then request
+// again (spec stories 20 and 21). It returns domain.ErrFriendNotFound, alike,
+// if rawFriend is malformed, names me, or names no Usuario who is my friend
+// (spec story 22).
+func (s *Service) Unfriend(ctx context.Context, me shared.UserID, rawFriend string) error {
+	friend, err := domain.ParseUserID(rawFriend)
+	if err != nil || friend == me {
+		return domain.ErrFriendNotFound
+	}
+	return s.d.Repo.InPair(ctx, domain.PairOf(me, friend), func(tx PairTx) error {
+		ended, err := tx.DeleteFriendship(ctx)
+		if err != nil {
+			return err
+		}
+		if !ended {
+			return domain.ErrFriendNotFound
+		}
+		return nil
+	})
+}
+
 // findSent is findOpen for a Solicitud I sent.
 func (s *Service) findSent(ctx context.Context, me shared.UserID, rawID string) (domain.FriendRequest, error) {
 	return s.findOpen(ctx, rawID, func(r domain.FriendRequest) bool { return r.SenderID == me })
