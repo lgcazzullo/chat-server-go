@@ -43,6 +43,8 @@ func Register(r gin.IRouter, svc *app.Service) {
 
 	authed := r.Group("", h.requireBearer)
 	authed.GET("/me", h.me)
+	authed.POST("/auth/logout", h.logout)
+	authed.POST("/auth/logout-all", h.logoutAll)
 }
 
 func (h handlers) register(c *gin.Context) {
@@ -139,6 +141,22 @@ func (h handlers) me(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"id": u.ID.String(), "username": u.Username.String(), "email": u.Email.String()})
+}
+
+func (h handlers) logout(c *gin.Context) {
+	if err := h.svc.Logout(c.Request.Context(), principal(c)); err != nil {
+		writeError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h handlers) logoutAll(c *gin.Context) {
+	if err := h.svc.LogoutAll(c.Request.Context(), principal(c)); err != nil {
+		writeError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 const principalKey = "identity.principal"

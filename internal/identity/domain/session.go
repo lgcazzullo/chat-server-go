@@ -53,6 +53,12 @@ func NewRefreshToken(sessionID shared.SessionID, now time.Time) (string, Refresh
 // its refresh tokens was presented twice.
 const RevokeReasonRefreshReuse = "refresh_reuse"
 
+// RevokeReasonLogout records that the Usuario closed the Sesión.
+const RevokeReasonLogout = "logout"
+
+// RevokeReasonLogoutAll records that the Usuario closed all its Sesiones at once.
+const RevokeReasonLogoutAll = "logout_all"
+
 // Redeemable reports why t, a refresh token of s, cannot be exchanged for a
 // new pair at now, or nil if it can. A used token of an active Sesión is a
 // reuse (ErrRefreshTokenReused); once the Sesión is revoked, every token of it
