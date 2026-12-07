@@ -1,6 +1,8 @@
 .DEFAULT_GOAL := help
 
 BIN := bin/server
+# The sqlc version the committed sqlcgen code was generated with; CI installs it.
+SQLC_VERSION := v1.31.1
 
 # Load .env if present and export its variables to every recipe. Make reads
 # values literally: no quotes, and write a literal `$` as `$$`. Values here
@@ -50,6 +52,14 @@ build: ## Build the server binary into bin/server
 generate: ## Regenerate sqlc code from migrations and queries.sql
 	go generate ./...
 
+.PHONY: check-generated
+check-generated: ## Fail if sqlcgen differs from what sqlc generates (hand edits, stale code)
+	sqlc diff -f sqlc.yaml
+
+.PHONY: tools
+tools: ## Install the pinned sqlc
+	go install github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
+
 .PHONY: test
 test: ## Run every test (arch + e2e)
 	go test ./... -count=1
@@ -75,8 +85,9 @@ tidy: ## Tidy go.mod and go.sum
 	go mod tidy
 
 .PHONY: check
-check: ## Fail on unformatted code, then vet and run every test
+check: ## Fail on unformatted code or stale sqlc code, then vet and run every test
 	@out=$$(gofmt -l cmd internal test); test -z "$$out" || { echo "gofmt needed:"; echo "$$out"; exit 1; }
+	$(MAKE) --no-print-directory check-generated
 	go vet ./...
 	go test ./... -count=1
 

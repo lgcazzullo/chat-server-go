@@ -13,7 +13,8 @@ Run everything through the `Makefile` (`make help` lists the targets). The `Make
 | `make test-arch` | Architecture rule tests only (fast, no database). |
 | `make test-e2e` | E2E suite. Starts Postgres with testcontainers (needs Docker), or uses `E2E_DATABASE_URL` if set, e.g. `make test-e2e E2E_DATABASE_URL='postgres:///postgres?host=/var/run/postgresql'`. |
 | `make fmt` / `make vet` / `make tidy` | gofmt, go vet, go mod tidy. |
-| `make check` | Fail on unformatted code, then vet and run every test. Run before committing. |
+| `make check` | Fail on unformatted code or stale/hand-edited `sqlcgen/` (`make check-generated`), then vet and run every test. Run before committing; CI runs it on every push and PR. |
+| `make tools` | Install the sqlc version pinned in the `Makefile` (`SQLC_VERSION`). |
 | `make clean` | Remove `bin/`. |
 
 ## Agent skills
