@@ -1,10 +1,12 @@
 ## Commands
 
-Run everything through the `Makefile` (`make help` lists the targets):
+Run everything through the `Makefile` (`make help` lists the targets). The `Makefile` loads `.env` if present (values taken literally, no quotes), so `make run` and `make test-e2e` pick up `DATABASE_URL`, `JWT_SECRET`, `HTTP_ADDR` and `E2E_DATABASE_URL` from it; a `VAR=...` on the command line overrides it.
 
 | Command | What it does |
 | --- | --- |
 | `make run DATABASE_URL=postgres://... JWT_SECRET=...` | Run the server. Applies pending migrations at startup. `JWT_SECRET` signs access tokens and must be at least 32 bytes. `HTTP_ADDR` defaults to `:8080`. |
+| `make db-up` / `make db-down` | Start / stop the local Postgres 16 from `compose.yaml` (data kept in the `pgdata` volume). Default URL: `postgres://chat:chat@localhost:5434/chat?sslmode=disable` (5434 to avoid other Postgres on 5432/5433); override with `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT`. |
+| `make db-reset` / `make db-logs` / `make db-psql` | Delete the data volume / follow logs / open `psql` in the container. |
 | `make build` | Build `bin/server`. |
 | `make generate` | Regenerate sqlc code (`internal/identity/adapters/pg/sqlcgen`) after editing migrations or `queries.sql`. Never hand-edit `sqlcgen/`. |
 | `make test` | Run every test (arch + e2e). |
