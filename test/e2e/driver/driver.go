@@ -451,3 +451,126 @@ func (a API) AcceptFriendRequest(accessToken, requestID string) *e2e.Response {
 	a.t.Helper()
 	return a.h.PostWithAuthorization("/friend-requests/"+url.PathEscape(requestID)+"/accept", "Bearer "+accessToken)
 }
+
+// Page is one page of a list, newest first. NextCursor is empty on the last page.
+type Page[T any] struct {
+	Items      []T
+	NextCursor string
+}
+
+// FriendsPage returns the page of u's Amistades that cursor names; empty
+// names the first.
+func (u *User) FriendsPage(cursor string) Page[Friendship] {
+	u.d.t.Helper()
+	return listPage[Friendship](u.d.t, u.d.API.Friends(u.Session.AccessToken, cursor))
+}
+
+// Friends returns every Amistad of u, newest first, walking every page.
+func (u *User) Friends() []Friendship {
+	u.d.t.Helper()
+	return walk(u.d.t, u.FriendsPage)
+}
+
+// Friends calls GET /friends with accessToken as Bearer; a non-empty cursor
+// is sent as ?cursor=.
+func (a API) Friends(accessToken, cursor string) *e2e.Response {
+	a.t.Helper()
+	return a.h.GetWithAuthorization(withCursor("/friends", cursor), "Bearer "+accessToken)
+}
+
+func withCursor(path, cursor string) string {
+	if cursor == "" {
+		return path
+	}
+	return path + "?cursor=" + url.QueryEscape(cursor)
+}
+
+// listPage decodes a 200 list response, {items, next_cursor}.
+func listPage[T any](t *testing.T, res *e2e.Response) Page[T] {
+	t.Helper()
+	res.ExpectStatus(http.StatusOK)
+	var body struct {
+		Items      []T     `json:"items"`
+		NextCursor *string `json:"next_cursor"`
+	}
+	decode(t, res, &body)
+	if body.Items == nil {
+		t.Fatalf("list has no items array: %s", res.Body)
+	}
+	p := Page[T]{Items: body.Items}
+	if body.NextCursor != nil {
+		if *body.NextCursor == "" {
+			t.Fatalf("next_cursor is empty, want null on the last page: %s", res.Body)
+		}
+		p.NextCursor = *body.NextCursor
+	}
+	return p
+}
+
+// maxPages bounds walk, so a cursor that never ends fails the test.
+const maxPages = 1000
+
+// walk follows the cursors from the first page to the last and returns
+// every item, in the order the pages give them.
+func walk[T any](t *testing.T, page func(cursor string) Page[T]) []T {
+	t.Helper()
+	all := []T{}
+	cursor := ""
+	for range maxPages {
+		p := page(cursor)
+		all = append(all, p.Items...)
+		if p.NextCursor == "" {
+			return all
+		}
+		cursor = p.NextCursor
+	}
+	t.Fatalf("list did not end after %d pages", maxPages)
+	return nil
+}
+
+// ReceivedRequest is a pending Solicitud de amistad as its recipient sees it.
+type ReceivedRequest struct {
+	ID        string        `json:"id"`
+	From      PublicProfile `json:"from"`
+	CreatedAt time.Time     `json:"created_at"`
+}
+
+// IncomingPage returns the page of the Solicitudes pending for u that
+// cursor names; empty names the first.
+func (u *User) IncomingPage(cursor string) Page[ReceivedRequest] {
+	u.d.t.Helper()
+	return listPage[ReceivedRequest](u.d.t, u.d.API.Incoming(u.Session.AccessToken, cursor))
+}
+
+// Incoming returns every Solicitud pending for u, newest first.
+func (u *User) Incoming() []ReceivedRequest {
+	u.d.t.Helper()
+	return walk(u.d.t, u.IncomingPage)
+}
+
+// OutgoingPage returns the page of the open Solicitudes u sent that cursor
+// names; empty names the first.
+func (u *User) OutgoingPage(cursor string) Page[FriendRequest] {
+	u.d.t.Helper()
+	return listPage[FriendRequest](u.d.t, u.d.API.Outgoing(u.Session.AccessToken, cursor))
+}
+
+// Outgoing returns every open Solicitud u sent, newest first.
+func (u *User) Outgoing() []FriendRequest {
+	u.d.t.Helper()
+	return walk(u.d.t, u.OutgoingPage)
+}
+
+// Incoming calls GET /friend-requests/incoming with accessToken as Bearer; a
+// non-empty cursor is sent as ?cursor=.
+func (a API) Incoming(accessToken, cursor string) *e2e.Response {
+	a.t.Helper()
+	return a.h.GetWithAuthorization(withCursor("/friend-requests/incoming", cursor), "Bearer "+accessToken)
+}
+
+// Outgoing calls GET /friend-requests/outgoing with accessToken as Bearer; a
+// non-empty cursor is sent as ?cursor=.
+func (a API) Outgoing(accessToken, cursor string) *e2e.Response {
+	a.t.Helper()
+	return a.h.GetWithAuthorization(withCursor("/friend-requests/outgoing", cursor), "Bearer "+accessToken)
+}

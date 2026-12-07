@@ -13,12 +13,23 @@ type Deps struct {
 	Users UserDirectory
 	Clock shared.Clock
 	IDs   shared.IDGenerator
+	// PageSize is how many items a page of a list holds; zero means
+	// DefaultPageSize.
+	PageSize int
 }
+
+// DefaultPageSize is how many items a page of a list holds by default.
+const DefaultPageSize = 50
 
 // Service exposes the Amistad use cases.
 type Service struct{ d Deps }
 
-func NewService(d Deps) *Service { return &Service{d: d} }
+func NewService(d Deps) *Service {
+	if d.PageSize <= 0 {
+		d.PageSize = DefaultPageSize
+	}
+	return &Service{d: d}
+}
 
 // SentRequest is a Solicitud as its sender sees it, with whom it went to.
 type SentRequest struct {

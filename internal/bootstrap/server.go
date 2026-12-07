@@ -47,6 +47,9 @@ type Options struct {
 	// in-memory bus, not the EventPublisher port, because subscribers (tests
 	// today, Mensajería later) need Subscribe (ADR-0010).
 	Events *shared.InMemoryEventBus
+	// FriendshipPageSize is how many items a page of an Amistad list holds;
+	// zero means friendship.DefaultPageSize.
+	FriendshipPageSize int
 }
 
 func (o Options) withDefaults() Options {
@@ -110,10 +113,11 @@ func New(pool *pgxpool.Pool, secrets Secrets, opts Options) (http.Handler, error
 		return nil, err
 	}
 	friendshipSvc := friendship.NewService(friendship.Deps{
-		Repo:  friendshippg.NewFriendshipRepository(pool),
-		Users: userDirectory{identitySvc},
-		Clock: opts.Clock,
-		IDs:   shared.UUIDv7Generator{},
+		Repo:     friendshippg.NewFriendshipRepository(pool),
+		Users:    userDirectory{identitySvc},
+		Clock:    opts.Clock,
+		IDs:      shared.UUIDv7Generator{},
+		PageSize: opts.FriendshipPageSize,
 	})
 
 	gin.SetMode(gin.ReleaseMode)

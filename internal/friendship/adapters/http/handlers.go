@@ -25,6 +25,9 @@ func Register(r gin.IRouter, svc *app.Service, requireBearer gin.HandlerFunc) {
 	authed := r.Group("", requireBearer)
 	authed.POST("/friend-requests", h.sendRequest)
 	authed.POST("/friend-requests/:id/accept", h.acceptRequest)
+	authed.GET("/friends", h.listFriends)
+	authed.GET("/friend-requests/incoming", h.listIncoming)
+	authed.GET("/friend-requests/outgoing", h.listOutgoing)
 }
 
 type profileJSON struct {
@@ -57,12 +60,7 @@ func (h handlers) sendRequest(c *gin.Context) {
 		writeError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, requestJSON{
-		ID:        sent.ID.String(),
-		To:        toProfileJSON(sent.To),
-		Status:    string(domain.RequestPending), // what its sender always sees (Rechazo silencioso)
-		CreatedAt: sent.CreatedAt,
-	})
+	c.JSON(http.StatusCreated, toSentRequestJSON(sent))
 }
 
 type friendshipJSON struct {
@@ -82,10 +80,72 @@ func (h handlers) acceptRequest(c *gin.Context) {
 	})
 }
 
+// pageJSON is a page of a list. NextCursor is null on the last page.
+type pageJSON[T any] struct {
+	Items      []T     `json:"items"`
+	NextCursor *string `json:"next_cursor"`
+}
+
+// writePage answers 200 with page, each item rendered by render, or with
+// the error err if there is one.
+func writePage[T, J any](c *gin.Context, page app.Page[T], err error, render func(T) J) {
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	out := pageJSON[J]{Items: make([]J, len(page.Items))}
+	for i, it := range page.Items {
+		out.Items[i] = render(it)
+	}
+	if page.Next != nil {
+		next := page.Next.String()
+		out.NextCursor = &next
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+func (h handlers) listFriends(c *gin.Context) {
+	page, err := h.svc.ListFriends(c.Request.Context(), httpx.PrincipalOf(c).UserID, c.Query("cursor"))
+	writePage(c, page, err, func(f app.FormedFriendship) friendshipJSON {
+		return friendshipJSON{User: toProfileJSON(f.User), Since: f.CreatedAt}
+	})
+}
+
+type receivedRequestJSON struct {
+	ID        string      `json:"id"`
+	From      profileJSON `json:"from"`
+	CreatedAt time.Time   `json:"created_at"`
+}
+
+func (h handlers) listIncoming(c *gin.Context) {
+	page, err := h.svc.ListIncoming(c.Request.Context(), httpx.PrincipalOf(c).UserID, c.Query("cursor"))
+	writePage(c, page, err, func(r app.ReceivedRequest) receivedRequestJSON {
+		return receivedRequestJSON{ID: r.ID.String(), From: toProfileJSON(r.From), CreatedAt: r.CreatedAt}
+	})
+}
+
+func (h handlers) listOutgoing(c *gin.Context) {
+	page, err := h.svc.ListOutgoing(c.Request.Context(), httpx.PrincipalOf(c).UserID, c.Query("cursor"))
+	writePage(c, page, err, toSentRequestJSON)
+}
+
+// toSentRequestJSON is a Solicitud as its sender sees it: always pending,
+// even if its recipient rejected it (Rechazo silencioso).
+func toSentRequestJSON(r app.SentRequest) requestJSON {
+	return requestJSON{
+		ID:        r.ID.String(),
+		To:        toProfileJSON(r.To),
+		Status:    string(domain.RequestPending),
+		CreatedAt: r.CreatedAt,
+	}
+}
+
 func writeError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, domain.ErrInvalidUserID), errors.Is(err, domain.ErrSelfRequest):
 		httpx.WriteError(c, httpx.Validation(map[string]string{"user_id": err.Error()}))
+	case errors.Is(err, domain.ErrInvalidCursor):
+		httpx.WriteError(c, httpx.Validation(map[string]string{"cursor": err.Error()}))
 	case errors.Is(err, domain.ErrUserNotFound), errors.Is(err, domain.ErrRequestNotFound):
 		httpx.WriteError(c, httpx.ErrNotFound)
 	case errors.Is(err, domain.ErrAlreadyFriends):

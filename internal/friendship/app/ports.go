@@ -19,6 +19,19 @@ type FriendshipRepository interface {
 	// write on the pair runs until it ends. It commits if fn returns nil and
 	// rolls back otherwise, returning fn's error as is.
 	InPair(ctx context.Context, pair domain.Pair, fn func(PairTx) error) error
+
+	// The lists read without a lock, newest first (by CreatedAt, then by
+	// the Cursor's ID, both descending), returning at most limit items
+	// that come after the cursor, or from the top when it is nil.
+
+	// ListFriendships lists the Amistades of user; the Cursor's ID is the
+	// other Usuario's.
+	ListFriendships(ctx context.Context, user shared.UserID, after *domain.Cursor, limit int) ([]domain.Friendship, error)
+	// ListIncoming lists the pending Solicitudes sent to recipient.
+	ListIncoming(ctx context.Context, recipient shared.UserID, after *domain.Cursor, limit int) ([]domain.FriendRequest, error)
+	// ListOutgoing lists the open Solicitudes sent by sender, rejected ones
+	// included.
+	ListOutgoing(ctx context.Context, sender shared.UserID, after *domain.Cursor, limit int) ([]domain.FriendRequest, error)
 }
 
 // PairTx is what a transaction holding the lock on one pair may do.
