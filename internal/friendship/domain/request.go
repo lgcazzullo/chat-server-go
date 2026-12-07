@@ -122,3 +122,16 @@ func (r FriendRequest) Cancel(by shared.UserID) error {
 	}
 	return nil
 }
+
+// RequestedAgainBy is what by, one of r's Usuarios, sending a Solicitud to
+// the other does while r is open. From r's sender it is a resend: crossed is
+// false and r stands as is (spec story 5). From its recipient, whether r is
+// pending or they rejected it, it is a Solicitud cruzada: crossed is true,
+// and r closes and forms the Amistad at now (spec stories 6 and 7;
+// ADR-0006).
+func (r FriendRequest) RequestedAgainBy(by shared.UserID, now time.Time) (formed Friendship, crossed bool) {
+	if by != r.RecipientID {
+		return Friendship{}, false
+	}
+	return Friendship{Pair: r.Pair(), CreatedAt: now.Truncate(time.Microsecond)}, true
+}

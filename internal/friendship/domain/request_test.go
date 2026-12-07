@@ -88,3 +88,36 @@ func TestOnlyTheSenderCanCancelARequest(t *testing.T) {
 		})
 	}
 }
+
+func TestTheRecipientRequestingBackFormsTheFriendship(t *testing.T) {
+	rejected, err := pendingRequest(t).Reject(recipient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 8, 10, 0, 0, 123456789, time.UTC)
+	for name, req := range map[string]domain.FriendRequest{
+		"pending":  pendingRequest(t),
+		"rejected": rejected,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, crossed := req.RequestedAgainBy(recipient, now)
+
+			if !crossed {
+				t.Fatal("crossed = false, want a Solicitud cruzada")
+			}
+			want := domain.Friendship{
+				Pair:      domain.PairOf(sender, recipient),
+				CreatedAt: time.Date(2026, 12, 8, 10, 0, 0, 123456000, time.UTC),
+			}
+			if f != want {
+				t.Fatalf("friendship = %+v, want %+v", f, want)
+			}
+		})
+	}
+}
+
+func TestTheSenderRequestingAgainIsAResend(t *testing.T) {
+	if _, crossed := pendingRequest(t).RequestedAgainBy(sender, time.Now()); crossed {
+		t.Fatal("crossed = true, want a resend")
+	}
+}

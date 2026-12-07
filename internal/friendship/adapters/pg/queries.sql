@@ -19,6 +19,14 @@ SELECT id, sender_id, recipient_id, status, created_at
 FROM friend_requests
 WHERE id = $1;
 
+-- name: FindOpenFriendRequestInPair :one
+-- The pair's open Solicitud, in either direction; the UNIQUE index on the
+-- canonical pair allows at most one. user_a < user_b.
+SELECT id, sender_id, recipient_id, status, created_at
+FROM friend_requests
+WHERE least(sender_id, recipient_id) = sqlc.arg(user_a)::uuid
+  AND greatest(sender_id, recipient_id) = sqlc.arg(user_b)::uuid;
+
 -- name: DeleteFriendRequest :exec
 DELETE FROM friend_requests WHERE id = $1;
 

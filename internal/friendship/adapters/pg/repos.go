@@ -54,6 +54,20 @@ func (t pairTx) FindRequest(ctx context.Context, id domain.RequestID) (domain.Fr
 	return findRequest(ctx, t.q, id)
 }
 
+func (t pairTx) FindOpenRequest(ctx context.Context) (domain.FriendRequest, bool, error) {
+	row, err := t.q.FindOpenFriendRequestInPair(ctx, sqlcgen.FindOpenFriendRequestInPairParams{
+		UserA: userIDParam(t.pair.A),
+		UserB: userIDParam(t.pair.B),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.FriendRequest{}, false, nil
+	}
+	if err != nil {
+		return domain.FriendRequest{}, false, fmt.Errorf("pg: find open friend request in pair: %w", err)
+	}
+	return toRequest(row), true, nil
+}
+
 func (t pairTx) CreateRequest(ctx context.Context, req domain.FriendRequest) error {
 	err := t.q.InsertFriendRequest(ctx, sqlcgen.InsertFriendRequestParams{
 		ID:          requestIDParam(req.ID),

@@ -37,6 +37,9 @@ type FriendshipRepository interface {
 // PairTx is what a transaction holding the lock on one pair may do.
 type PairTx interface {
 	FindRequest(ctx context.Context, id domain.RequestID) (domain.FriendRequest, bool, error)
+	// FindOpenRequest returns the locked pair's open Solicitud, in either
+	// direction, if there is one.
+	FindOpenRequest(ctx context.Context) (domain.FriendRequest, bool, error)
 	// CreateRequest stores a new open Solicitud.
 	CreateRequest(ctx context.Context, r domain.FriendRequest) error
 	// DeleteRequest closes the open Solicitud id: accepting or cancelling it.
