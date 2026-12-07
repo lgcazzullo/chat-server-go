@@ -95,6 +95,159 @@ func (q *Queries) InsertFriendship(ctx context.Context, arg InsertFriendshipPara
 	return err
 }
 
+const listFriendships = `-- name: ListFriendships :many
+
+SELECT f.other_id, f.created_at
+FROM (
+    SELECT user_b AS other_id, created_at FROM friendships WHERE user_a = $1::uuid
+    UNION ALL
+    SELECT user_a AS other_id, created_at FROM friendships WHERE user_b = $1::uuid
+) AS f
+WHERE $2::timestamptz IS NULL
+   OR (f.created_at, f.other_id) < ($2::timestamptz, $3::uuid)
+ORDER BY f.created_at DESC, f.other_id DESC
+LIMIT $4
+`
+
+type ListFriendshipsParams struct {
+	UserID         pgtype.UUID
+	AfterCreatedAt pgtype.Timestamptz
+	AfterID        pgtype.UUID
+	PageLimit      int32
+}
+
+type ListFriendshipsRow struct {
+	OtherID   pgtype.UUID
+	CreatedAt pgtype.Timestamptz
+}
+
+// The three lists read newest first, by keyset: a page starts right after
+// the cursor (after_created_at, after_id), or at the top when it is null.
+// The other Usuario of each Amistad of user_id. An Amistad is stored once,
+// with user_id on either side.
+func (q *Queries) ListFriendships(ctx context.Context, arg ListFriendshipsParams) ([]ListFriendshipsRow, error) {
+	rows, err := q.db.Query(ctx, listFriendships,
+		arg.UserID,
+		arg.AfterCreatedAt,
+		arg.AfterID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFriendshipsRow
+	for rows.Next() {
+		var i ListFriendshipsRow
+		if err := rows.Scan(&i.OtherID, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIncomingRequests = `-- name: ListIncomingRequests :many
+SELECT id, sender_id, recipient_id, status, created_at
+FROM friend_requests
+WHERE recipient_id = $1 AND status = 'pending'
+  AND ($2::timestamptz IS NULL
+       OR (created_at, id) < ($2::timestamptz, $3::uuid))
+ORDER BY created_at DESC, id DESC
+LIMIT $4
+`
+
+type ListIncomingRequestsParams struct {
+	RecipientID    pgtype.UUID
+	AfterCreatedAt pgtype.Timestamptz
+	AfterID        pgtype.UUID
+	PageLimit      int32
+}
+
+// Only pending: a Solicitud its recipient rejected is no longer theirs to see.
+func (q *Queries) ListIncomingRequests(ctx context.Context, arg ListIncomingRequestsParams) ([]FriendRequest, error) {
+	rows, err := q.db.Query(ctx, listIncomingRequests,
+		arg.RecipientID,
+		arg.AfterCreatedAt,
+		arg.AfterID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FriendRequest
+	for rows.Next() {
+		var i FriendRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.SenderID,
+			&i.RecipientID,
+			&i.Status,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOutgoingRequests = `-- name: ListOutgoingRequests :many
+SELECT id, sender_id, recipient_id, status, created_at
+FROM friend_requests
+WHERE sender_id = $1
+  AND ($2::timestamptz IS NULL
+       OR (created_at, id) < ($2::timestamptz, $3::uuid))
+ORDER BY created_at DESC, id DESC
+LIMIT $4
+`
+
+type ListOutgoingRequestsParams struct {
+	SenderID       pgtype.UUID
+	AfterCreatedAt pgtype.Timestamptz
+	AfterID        pgtype.UUID
+	PageLimit      int32
+}
+
+// Every open one, rejected included (Rechazo silencioso).
+func (q *Queries) ListOutgoingRequests(ctx context.Context, arg ListOutgoingRequestsParams) ([]FriendRequest, error) {
+	rows, err := q.db.Query(ctx, listOutgoingRequests,
+		arg.SenderID,
+		arg.AfterCreatedAt,
+		arg.AfterID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FriendRequest
+	for rows.Next() {
+		var i FriendRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.SenderID,
+			&i.RecipientID,
+			&i.Status,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockPair = `-- name: LockPair :exec
 SELECT pg_advisory_xact_lock(
     hashtextextended(

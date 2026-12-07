@@ -98,6 +98,88 @@ func (t pairTx) CreateFriendship(ctx context.Context, f domain.Friendship) error
 	return nil
 }
 
+// ListFriendships reads the Amistades of user, newest first, after the
+// cursor if any.
+func (r *FriendshipRepository) ListFriendships(ctx context.Context, user shared.UserID, after *domain.Cursor, limit int) ([]domain.Friendship, error) {
+	afterAt, afterID := cursorParams(after)
+	rows, err := r.q.ListFriendships(ctx, sqlcgen.ListFriendshipsParams{
+		UserID:         userIDParam(user),
+		AfterCreatedAt: afterAt,
+		AfterID:        afterID,
+		PageLimit:      int32(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("pg: list friendships: %w", err)
+	}
+	out := make([]domain.Friendship, len(rows))
+	for i, row := range rows {
+		out[i] = domain.Friendship{
+			Pair:      domain.PairOf(user, shared.UserID(row.OtherID.Bytes)),
+			CreatedAt: row.CreatedAt.Time,
+		}
+	}
+	return out, nil
+}
+
+// ListIncoming reads the pending Solicitudes sent to recipient, newest
+// first, after the cursor if any.
+func (r *FriendshipRepository) ListIncoming(ctx context.Context, recipient shared.UserID, after *domain.Cursor, limit int) ([]domain.FriendRequest, error) {
+	afterAt, afterID := cursorParams(after)
+	rows, err := r.q.ListIncomingRequests(ctx, sqlcgen.ListIncomingRequestsParams{
+		RecipientID:    userIDParam(recipient),
+		AfterCreatedAt: afterAt,
+		AfterID:        afterID,
+		PageLimit:      int32(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("pg: list incoming friend requests: %w", err)
+	}
+	return toRequests(rows), nil
+}
+
+// ListOutgoing reads the open Solicitudes sent by sender, newest first,
+// after the cursor if any.
+func (r *FriendshipRepository) ListOutgoing(ctx context.Context, sender shared.UserID, after *domain.Cursor, limit int) ([]domain.FriendRequest, error) {
+	afterAt, afterID := cursorParams(after)
+	rows, err := r.q.ListOutgoingRequests(ctx, sqlcgen.ListOutgoingRequestsParams{
+		SenderID:       userIDParam(sender),
+		AfterCreatedAt: afterAt,
+		AfterID:        afterID,
+		PageLimit:      int32(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("pg: list outgoing friend requests: %w", err)
+	}
+	return toRequests(rows), nil
+}
+
+// cursorParams are the keyset arguments of a list query: both null for the
+// first page.
+func cursorParams(after *domain.Cursor) (pgtype.Timestamptz, pgtype.UUID) {
+	if after == nil {
+		return pgtype.Timestamptz{}, pgtype.UUID{}
+	}
+	return pgtype.Timestamptz{Time: after.CreatedAt, Valid: true}, pgtype.UUID{Bytes: after.ID, Valid: true}
+}
+
+func toRequests(rows []sqlcgen.FriendRequest) []domain.FriendRequest {
+	out := make([]domain.FriendRequest, len(rows))
+	for i, row := range rows {
+		out[i] = toRequest(row)
+	}
+	return out
+}
+
+func toRequest(row sqlcgen.FriendRequest) domain.FriendRequest {
+	return domain.FriendRequest{
+		ID:          domain.RequestID(row.ID.Bytes),
+		SenderID:    shared.UserID(row.SenderID.Bytes),
+		RecipientID: shared.UserID(row.RecipientID.Bytes),
+		Status:      domain.RequestStatus(row.Status),
+		CreatedAt:   row.CreatedAt.Time,
+	}
+}
+
 func findRequest(ctx context.Context, q *sqlcgen.Queries, id domain.RequestID) (domain.FriendRequest, bool, error) {
 	row, err := q.FindFriendRequest(ctx, requestIDParam(id))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -106,13 +188,7 @@ func findRequest(ctx context.Context, q *sqlcgen.Queries, id domain.RequestID) (
 	if err != nil {
 		return domain.FriendRequest{}, false, fmt.Errorf("pg: find friend request: %w", err)
 	}
-	return domain.FriendRequest{
-		ID:          domain.RequestID(row.ID.Bytes),
-		SenderID:    shared.UserID(row.SenderID.Bytes),
-		RecipientID: shared.UserID(row.RecipientID.Bytes),
-		Status:      domain.RequestStatus(row.Status),
-		CreatedAt:   row.CreatedAt.Time,
-	}, true, nil
+	return toRequest(row), true, nil
 }
 
 func userIDParam(id shared.UserID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }

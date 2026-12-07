@@ -31,6 +31,14 @@ func PairOf(x, y shared.UserID) Pair {
 	return Pair{A: x, B: y}
 }
 
+// Other is the Usuario of the pair who is not u, one of the two.
+func (p Pair) Other(u shared.UserID) shared.UserID {
+	if p.A == u {
+		return p.B
+	}
+	return p.A
+}
+
 // Friendship is an Amistad between the two Usuarios of Pair, formed at
 // CreatedAt ("friends since").
 type Friendship struct {

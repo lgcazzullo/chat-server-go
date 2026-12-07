@@ -86,8 +86,9 @@ type RateLimit = config.RateLimit
 var Unlimited = RateLimit{Limit: 1 << 30, Window: time.Minute}
 
 type settings struct {
-	perIP, perEmail RateLimit
-	trustedProxies  []string
+	perIP, perEmail    RateLimit
+	trustedProxies     []string
+	friendshipPageSize int
 }
 
 // Option changes how New builds the server.
@@ -104,6 +105,12 @@ func WithRateLimits(perIP, perEmail RateLimit) Option {
 // from peers within cidrs. Tests connect from loopback.
 func WithTrustedProxies(cidrs ...string) Option {
 	return func(s *settings) { s.trustedProxies = cidrs }
+}
+
+// WithFriendshipPageSize builds the server with pages of n items in the
+// Amistad lists, so a test can span several pages with few items.
+func WithFriendshipPageSize(n int) Option {
+	return func(s *settings) { s.friendshipPageSize = n }
 }
 
 // New gives the test its own database (cloned from the template) and server,
@@ -145,6 +152,8 @@ func New(t *testing.T, opts ...Option) *H {
 		Events:         bus,
 		RateLimiter:    bootstrap.NewRateLimiter(set.perIP, set.perEmail),
 		TrustedProxies: set.trustedProxies,
+
+		FriendshipPageSize: set.friendshipPageSize,
 	})
 	if err != nil {
 		t.Fatalf("e2e: build server: %v", err)
