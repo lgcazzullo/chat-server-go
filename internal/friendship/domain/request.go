@@ -111,3 +111,14 @@ func (r FriendRequest) Reject(by shared.UserID) (FriendRequest, error) {
 	r.Status = RequestRejected
 	return r, nil
 }
+
+// Cancel lets by cancel the Solicitud, which closes it, so its sender may
+// request again (ADR-0006: cancelling erases a rejection). Only its sender
+// may cancel it, whether pending or rejected, since to them it is always
+// pending (spec story 14).
+func (r FriendRequest) Cancel(by shared.UserID) error {
+	if by != r.SenderID {
+		return ErrRequestNotFound
+	}
+	return nil
+}

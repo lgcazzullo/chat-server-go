@@ -26,6 +26,7 @@ func Register(r gin.IRouter, svc *app.Service, requireBearer gin.HandlerFunc) {
 	authed.POST("/friend-requests", h.sendRequest)
 	authed.POST("/friend-requests/:id/accept", h.acceptRequest)
 	authed.POST("/friend-requests/:id/reject", h.rejectRequest)
+	authed.DELETE("/friend-requests/:id", h.cancelRequest)
 	authed.GET("/friends", h.listFriends)
 	authed.GET("/friend-requests/incoming", h.listIncoming)
 	authed.GET("/friend-requests/outgoing", h.listOutgoing)
@@ -83,6 +84,14 @@ func (h handlers) acceptRequest(c *gin.Context) {
 
 func (h handlers) rejectRequest(c *gin.Context) {
 	if err := h.svc.RejectRequest(c.Request.Context(), httpx.PrincipalOf(c).UserID, c.Param("id")); err != nil {
+		writeError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h handlers) cancelRequest(c *gin.Context) {
+	if err := h.svc.CancelRequest(c.Request.Context(), httpx.PrincipalOf(c).UserID, c.Param("id")); err != nil {
 		writeError(c, err)
 		return
 	}

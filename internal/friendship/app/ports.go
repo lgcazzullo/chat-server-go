@@ -39,7 +39,7 @@ type PairTx interface {
 	FindRequest(ctx context.Context, id domain.RequestID) (domain.FriendRequest, bool, error)
 	// CreateRequest stores a new open Solicitud.
 	CreateRequest(ctx context.Context, r domain.FriendRequest) error
-	// DeleteRequest closes the open Solicitud id.
+	// DeleteRequest closes the open Solicitud id: accepting or cancelling it.
 	DeleteRequest(ctx context.Context, id domain.RequestID) error
 	// RejectRequest marks the open Solicitud id rejected; it stays open.
 	RejectRequest(ctx context.Context, id domain.RequestID) error

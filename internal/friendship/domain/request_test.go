@@ -58,3 +58,33 @@ func TestOnlyThePendingRequestsRecipientCanRejectIt(t *testing.T) {
 		})
 	}
 }
+
+func TestTheSenderCancelsARequestPendingOrRejected(t *testing.T) {
+	rejected, err := pendingRequest(t).Reject(recipient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, req := range map[string]domain.FriendRequest{
+		"pending":  pendingRequest(t),
+		"rejected": rejected,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := req.Cancel(sender); err != nil {
+				t.Fatalf("Cancel by the sender: %v", err)
+			}
+		})
+	}
+}
+
+func TestOnlyTheSenderCanCancelARequest(t *testing.T) {
+	for name, by := range map[string]shared.UserID{
+		"the recipient": recipient,
+		"a third party": stranger,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := pendingRequest(t).Cancel(by); !errors.Is(err, domain.ErrRequestNotFound) {
+				t.Fatalf("err = %v, want ErrRequestNotFound", err)
+			}
+		})
+	}
+}

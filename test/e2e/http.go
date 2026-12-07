@@ -83,6 +83,13 @@ func (h *H) PostWithAuthorization(path, authorization string) *Response {
 	return h.request(http.MethodPost, path, authorization, nil)
 }
 
+// DeleteWithAuthorization issues a raw DELETE with no body and
+// authorization as the verbatim Authorization header; empty sends none.
+func (h *H) DeleteWithAuthorization(path, authorization string) *Response {
+	h.t.Helper()
+	return h.request(http.MethodDelete, path, authorization, nil)
+}
+
 func (h *H) postRaw(path, authorization string, body []byte) *Response {
 	h.t.Helper()
 	return h.request(http.MethodPost, path, authorization, body)
