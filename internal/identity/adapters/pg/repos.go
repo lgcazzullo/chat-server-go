@@ -85,6 +85,17 @@ func (r *UserRepository) FindByID(ctx context.Context, id shared.UserID) (domain
 	return toUser(row), true, nil
 }
 
+func (r *UserRepository) FindByUsername(ctx context.Context, username domain.Username) (domain.User, bool, error) {
+	row, err := r.q.FindUserByUsername(ctx, username.String())
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.User{}, false, nil
+	}
+	if err != nil {
+		return domain.User{}, false, fmt.Errorf("pg: find user by username: %w", err)
+	}
+	return toUser(row), true, nil
+}
+
 func (r *UserRepository) UsernameExists(ctx context.Context, username domain.Username) (bool, error) {
 	exists, err := r.q.UsernameExists(ctx, username.String())
 	if err != nil {

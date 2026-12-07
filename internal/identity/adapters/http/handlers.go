@@ -45,6 +45,7 @@ func Register(r gin.IRouter, svc *app.Service) {
 
 	authed := r.Group("", h.requireBearer)
 	authed.GET("/me", h.me)
+	authed.GET("/users/:username", h.lookup)
 	authed.POST("/auth/logout", h.logout)
 	authed.POST("/auth/logout-all", h.logoutAll)
 	authed.POST("/auth/change-password", h.changePassword)
@@ -175,6 +176,15 @@ func (h handlers) me(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"id": u.ID.String(), "username": u.Username.String(), "email": u.Email.String()})
 }
 
+func (h handlers) lookup(c *gin.Context) {
+	p, err := h.svc.LookupByUsername(c.Request.Context(), c.Param("username"))
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"id": p.ID.String(), "username": p.Username})
+}
+
 func (h handlers) logout(c *gin.Context) {
 	if err := h.svc.Logout(c.Request.Context(), principal(c)); err != nil {
 		writeError(c, err)
@@ -261,6 +271,8 @@ func writeError(c *gin.Context, err error) {
 		httpx.WriteError(c, errInvalidCredentials)
 	case errors.Is(err, domain.ErrInvalidRefreshToken):
 		httpx.WriteError(c, errInvalidRefreshToken)
+	case errors.Is(err, domain.ErrUserNotFound):
+		httpx.WriteError(c, httpx.ErrNotFound)
 	case errors.Is(err, domain.ErrUnauthenticated):
 		httpx.WriteError(c, errUnauthorized)
 	default:

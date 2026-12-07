@@ -19,6 +19,8 @@ type UserRepository interface {
 	FindByEmail(ctx context.Context, email domain.Email) (u domain.User, found bool, err error)
 	// FindByID reports found=false when no user has id.
 	FindByID(ctx context.Context, id shared.UserID) (u domain.User, found bool, err error)
+	// FindByUsername reports found=false when no user has username.
+	FindByUsername(ctx context.Context, username domain.Username) (u domain.User, found bool, err error)
 	UsernameExists(ctx context.Context, username domain.Username) (bool, error)
 	// VerifyEmail consumes the verification token with hash and marks its
 	// owner's email verified, atomically. It returns domain.ErrInvalidToken if

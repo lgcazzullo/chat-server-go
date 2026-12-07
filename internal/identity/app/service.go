@@ -390,6 +390,34 @@ func (s *Service) Authenticate(token string) (Principal, error) {
 	return Principal{UserID: userID, SessionID: sessionID}, nil
 }
 
+// PublicProfile is what any Usuario with a Sesión may see of another: never
+// the Email de acceso (ADR-0002). It holds only shared and built-in types, so
+// a port another feature declares (ADR-0001) can be satisfied from it in
+// bootstrap without that feature importing identity.
+type PublicProfile struct {
+	ID       shared.UserID
+	Username string
+}
+
+// LookupByUsername resolves the Usuario whose Username is rawUsername,
+// ignoring case. It returns domain.ErrUserNotFound if there is none,
+// including when rawUsername is not a valid or is a reserved Username, since
+// no Usuario can have one.
+func (s *Service) LookupByUsername(ctx context.Context, rawUsername string) (PublicProfile, error) {
+	username, err := domain.ParseUsername(rawUsername)
+	if err != nil {
+		return PublicProfile{}, domain.ErrUserNotFound
+	}
+	user, found, err := s.d.Users.FindByUsername(ctx, username)
+	if err != nil {
+		return PublicProfile{}, err
+	}
+	if !found {
+		return PublicProfile{}, domain.ErrUserNotFound
+	}
+	return PublicProfile{ID: user.ID, Username: user.Username.String()}, nil
+}
+
 // GetMe returns the Usuario p acts for.
 func (s *Service) GetMe(ctx context.Context, p Principal) (domain.User, error) {
 	user, found, err := s.d.Users.FindByID(ctx, p.UserID)
