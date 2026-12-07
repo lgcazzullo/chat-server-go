@@ -421,3 +421,33 @@ func (a API) SendFriendRequestWithAuthorization(authorization string, body any) 
 	a.t.Helper()
 	return a.h.PostJSONWithAuthorization("/friend-requests", authorization, body)
 }
+
+// Friendship is an Amistad as one of its two Usuarios sees it: the other
+// Usuario and the moment they became friends.
+type Friendship struct {
+	User  PublicProfile `json:"user"`
+	Since time.Time     `json:"since"`
+}
+
+// Accept accepts r, a Solicitud sent to u, failing the test unless it forms
+// the Amistad.
+func (u *User) Accept(r FriendRequest) Friendship {
+	u.d.t.Helper()
+	res := u.d.API.AcceptFriendRequest(u.Session.AccessToken, r.ID)
+	res.ExpectStatus(http.StatusOK)
+	var f Friendship
+	decode(u.d.t, res, &f)
+	return f
+}
+
+// MakeFriends makes a and b friends: a sends a Solicitud and b accepts it.
+func (d *Driver) MakeFriends(a, b *User) Friendship {
+	d.t.Helper()
+	return b.Accept(a.SendFriendRequest(b))
+}
+
+// AcceptFriendRequest calls POST /friend-requests/:id/accept with accessToken as Bearer.
+func (a API) AcceptFriendRequest(accessToken, requestID string) *e2e.Response {
+	a.t.Helper()
+	return a.h.PostWithAuthorization("/friend-requests/"+url.PathEscape(requestID)+"/accept", "Bearer "+accessToken)
+}

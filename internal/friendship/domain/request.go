@@ -76,3 +76,26 @@ func NewFriendRequest(id RequestID, sender, recipient shared.UserID, now time.Ti
 		CreatedAt: now.Truncate(time.Microsecond),
 	}, nil
 }
+
+// ParseRequestID reads the ID of a Solicitud. A malformed one names no
+// Solicitud, so it is ErrRequestNotFound.
+func ParseRequestID(raw string) (RequestID, error) {
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		return RequestID{}, ErrRequestNotFound
+	}
+	return RequestID(id), nil
+}
+
+// Pair is the canonical pair of the Solicitud's sender and recipient.
+func (r FriendRequest) Pair() Pair { return PairOf(r.SenderID, r.RecipientID) }
+
+// Accept lets by accept the Solicitud at now, which closes it and forms the
+// Amistad. Only its recipient may accept it, and only while it is pending: a
+// rejected one is closed for them (spec stories 12 and 13).
+func (r FriendRequest) Accept(by shared.UserID, now time.Time) (Friendship, error) {
+	if by != r.RecipientID || r.Status != RequestPending {
+		return Friendship{}, ErrRequestNotFound
+	}
+	return Friendship{Pair: r.Pair(), CreatedAt: now.Truncate(time.Microsecond)}, nil
+}

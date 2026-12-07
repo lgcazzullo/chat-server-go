@@ -14,6 +14,8 @@ import (
 	"github.com/luiscazzullo/chat-server/internal/platform/httpx"
 )
 
+var errAlreadyFriends = &httpx.Error{Status: http.StatusConflict, Code: "already_friends", Message: "you are already friends"}
+
 type handlers struct{ svc *app.Service }
 
 // Register mounts the Amistad routes on r, every one behind requireBearer
@@ -22,11 +24,16 @@ func Register(r gin.IRouter, svc *app.Service, requireBearer gin.HandlerFunc) {
 	h := handlers{svc: svc}
 	authed := r.Group("", requireBearer)
 	authed.POST("/friend-requests", h.sendRequest)
+	authed.POST("/friend-requests/:id/accept", h.acceptRequest)
 }
 
 type profileJSON struct {
 	ID       string `json:"id"`
 	Username string `json:"username"`
+}
+
+func toProfileJSON(p app.PublicProfile) profileJSON {
+	return profileJSON{ID: p.ID.String(), Username: p.Username}
 }
 
 type requestJSON struct {
@@ -52,9 +59,26 @@ func (h handlers) sendRequest(c *gin.Context) {
 	}
 	c.JSON(http.StatusCreated, requestJSON{
 		ID:        sent.ID.String(),
-		To:        profileJSON{ID: sent.To.ID.String(), Username: sent.To.Username},
+		To:        toProfileJSON(sent.To),
 		Status:    string(domain.RequestPending), // what its sender always sees (Rechazo silencioso)
 		CreatedAt: sent.CreatedAt,
+	})
+}
+
+type friendshipJSON struct {
+	User  profileJSON `json:"user"`
+	Since time.Time   `json:"since"`
+}
+
+func (h handlers) acceptRequest(c *gin.Context) {
+	formed, err := h.svc.AcceptRequest(c.Request.Context(), httpx.PrincipalOf(c).UserID, c.Param("id"))
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, friendshipJSON{
+		User:  toProfileJSON(formed.User),
+		Since: formed.CreatedAt,
 	})
 }
 
@@ -62,8 +86,10 @@ func writeError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, domain.ErrInvalidUserID), errors.Is(err, domain.ErrSelfRequest):
 		httpx.WriteError(c, httpx.Validation(map[string]string{"user_id": err.Error()}))
-	case errors.Is(err, domain.ErrUserNotFound):
+	case errors.Is(err, domain.ErrUserNotFound), errors.Is(err, domain.ErrRequestNotFound):
 		httpx.WriteError(c, httpx.ErrNotFound)
+	case errors.Is(err, domain.ErrAlreadyFriends):
+		httpx.WriteError(c, errAlreadyFriends)
 	default:
 		httpx.WriteError(c, err)
 	}
