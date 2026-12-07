@@ -10,6 +10,7 @@ package driver
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"testing"
 
 	"github.com/luiscazzullo/chat-server/test/e2e"
@@ -192,6 +193,13 @@ type Profile struct {
 	Email    string `json:"email"`
 }
 
+// PublicProfile is what any Usuario with a Sesión may see of another: never
+// the Email de acceso (ADR-0002).
+type PublicProfile struct {
+	ID       string `json:"id"`
+	Username string `json:"username"`
+}
+
 // Login starts another Sesión for the same Usuario, as from a second device.
 func (u *User) Login() *User {
 	u.d.t.Helper()
@@ -238,6 +246,17 @@ func (u *User) Me() Profile {
 	res := u.d.API.Me(u.Session.AccessToken)
 	res.ExpectStatus(http.StatusOK)
 	var p Profile
+	decode(u.d.t, res, &p)
+	return p
+}
+
+// Lookup resolves the Usuario whose Username is username, failing the test
+// if there is none.
+func (u *User) Lookup(username string) PublicProfile {
+	u.d.t.Helper()
+	res := u.d.API.Lookup(u.Session.AccessToken, username)
+	res.ExpectStatus(http.StatusOK)
+	var p PublicProfile
 	decode(u.d.t, res, &p)
 	return p
 }
@@ -340,6 +359,19 @@ func (a API) Me(accessToken string) *e2e.Response {
 func (a API) MeWithAuthorization(authorization string) *e2e.Response {
 	a.t.Helper()
 	return a.h.GetWithAuthorization("/me", authorization)
+}
+
+// Lookup calls GET /users/:username with accessToken as Bearer.
+func (a API) Lookup(accessToken, username string) *e2e.Response {
+	a.t.Helper()
+	return a.LookupWithAuthorization("Bearer "+accessToken, username)
+}
+
+// LookupWithAuthorization calls GET /users/:username with authorization as
+// the verbatim Authorization header; empty sends none.
+func (a API) LookupWithAuthorization(authorization, username string) *e2e.Response {
+	a.t.Helper()
+	return a.h.GetWithAuthorization("/users/"+url.PathEscape(username), authorization)
 }
 
 func decode(t *testing.T, res *e2e.Response, dst any) {

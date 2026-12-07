@@ -153,6 +153,27 @@ func (q *Queries) FindUserByID(ctx context.Context, id pgtype.UUID) (User, error
 	return i, err
 }
 
+const findUserByUsername = `-- name: FindUserByUsername :one
+SELECT id, email, username, password_hash, email_verified_at, status, created_at
+FROM users
+WHERE username = $1
+`
+
+func (q *Queries) FindUserByUsername(ctx context.Context, username string) (User, error) {
+	row := q.db.QueryRow(ctx, findUserByUsername, username)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Username,
+		&i.PasswordHash,
+		&i.EmailVerifiedAt,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const insertOneTimeToken = `-- name: InsertOneTimeToken :exec
 INSERT INTO one_time_tokens (token_hash, user_id, purpose, expires_at)
 VALUES ($1, $2, $3, $4)

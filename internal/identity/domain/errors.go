@@ -26,6 +26,8 @@ var (
 	// a sign that it was copied, so its Sesión is revoked (ADR-0004). To the
 	// client it is just another ErrInvalidRefreshToken.
 	ErrRefreshTokenReused = fmt.Errorf("%w: already used", ErrInvalidRefreshToken)
+	// ErrUserNotFound is a Username no Usuario has.
+	ErrUserNotFound = errors.New("user not found")
 	// ErrUnauthenticated covers a missing, malformed or expired access token.
 	ErrUnauthenticated = errors.New("unauthenticated")
 )
