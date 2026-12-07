@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"time"
 
 	"github.com/luiscazzullo/chat-server/internal/friendship/domain"
 	"github.com/luiscazzullo/chat-server/internal/shared"
@@ -37,49 +38,104 @@ type SentRequest struct {
 	To PublicProfile
 }
 
+// SendOutcome is what sending a Solicitud did.
+type SendOutcome int
+
+const (
+	// SendCreated created a new Solicitud.
+	SendCreated SendOutcome = iota
+	// SendResent found the one the sender already had open and answered it,
+	// as pending, without creating another (spec story 5).
+	SendResent
+	// SendCrossed found one the other Usuario had open, pending or rejected,
+	// and formed the Amistad instead (Solicitud cruzada, spec stories 6
+	// and 7).
+	SendCrossed
+)
+
+// SendResult is the outcome of sending a Solicitud: Request is set if it was
+// created or resent, Friendship if it crossed.
+type SendResult struct {
+	Outcome    SendOutcome
+	Request    SentRequest
+	Friendship FormedFriendship
+}
+
 // SendRequest sends a Solicitud de amistad from sender to the Usuario whose
-// ID is rawRecipient. It returns domain.ErrInvalidUserID for a malformed ID,
-// domain.ErrSelfRequest if it names sender, domain.ErrUserNotFound, alike,
-// if it names no Usuario or an unverified one (ADR-0006), and
-// domain.ErrAlreadyFriends if they are already friends.
-func (s *Service) SendRequest(ctx context.Context, sender shared.UserID, rawRecipient string) (SentRequest, error) {
+// ID is rawRecipient. If sender already has one open with them, it answers
+// that one; if they have one open with sender, pending or rejected, it forms
+// the Amistad instead (Solicitud cruzada). It returns
+// domain.ErrInvalidUserID for a malformed ID, domain.ErrSelfRequest if it
+// names sender, domain.ErrUserNotFound, alike, if it names no Usuario or an
+// unverified one (ADR-0006), and domain.ErrAlreadyFriends if they are
+// already friends.
+func (s *Service) SendRequest(ctx context.Context, sender shared.UserID, rawRecipient string) (SendResult, error) {
 	recipient, err := domain.ParseUserID(rawRecipient)
 	if err != nil {
-		return SentRequest{}, err
+		return SendResult{}, err
 	}
-	req, err := domain.NewFriendRequest(domain.NewRequestID(s.d.IDs), sender, recipient, s.d.Clock.Now())
+	now := s.d.Clock.Now()
+	req, err := domain.NewFriendRequest(domain.NewRequestID(s.d.IDs), sender, recipient, now)
 	if err != nil {
-		return SentRequest{}, err
+		return SendResult{}, err
 	}
 	verified, err := s.d.Users.IsVerifiedUser(ctx, recipient)
 	if err != nil {
-		return SentRequest{}, err
+		return SendResult{}, err
 	}
 	if !verified {
-		return SentRequest{}, domain.ErrUserNotFound
+		return SendResult{}, domain.ErrUserNotFound
 	}
 	profiles, err := s.d.Users.PublicProfiles(ctx, []shared.UserID{recipient})
 	if err != nil {
-		return SentRequest{}, err
+		return SendResult{}, err
 	}
 	to, ok := profiles[recipient]
 	if !ok { // verified a moment ago, and Usuarios are never deleted
-		return SentRequest{}, domain.ErrUserNotFound
+		return SendResult{}, domain.ErrUserNotFound
 	}
+	var res SendResult
 	err = s.d.Repo.InPair(ctx, req.Pair(), func(tx PairTx) error {
-		friends, err := tx.AreFriends(ctx)
-		if err != nil {
-			return err
-		}
-		if friends {
-			return domain.ErrAlreadyFriends
-		}
-		return tx.CreateRequest(ctx, req)
+		res, err = sendInPair(ctx, tx, req, to, now)
+		return err
 	})
 	if err != nil {
-		return SentRequest{}, err
+		return SendResult{}, err
 	}
-	return SentRequest{FriendRequest: req, To: to}, nil
+	return res, nil
+}
+
+// sendInPair is SendRequest under the lock on req's pair, now that no other
+// write on the pair can interleave (spec story 27).
+func sendInPair(ctx context.Context, tx PairTx, req domain.FriendRequest, to PublicProfile, now time.Time) (SendResult, error) {
+	friends, err := tx.AreFriends(ctx)
+	if err != nil {
+		return SendResult{}, err
+	}
+	if friends {
+		return SendResult{}, domain.ErrAlreadyFriends
+	}
+	open, ok, err := tx.FindOpenRequest(ctx)
+	if err != nil {
+		return SendResult{}, err
+	}
+	if !ok {
+		if err := tx.CreateRequest(ctx, req); err != nil {
+			return SendResult{}, err
+		}
+		return SendResult{Outcome: SendCreated, Request: SentRequest{FriendRequest: req, To: to}}, nil
+	}
+	formed, crossed := open.RequestedAgainBy(req.SenderID, now)
+	if !crossed {
+		return SendResult{Outcome: SendResent, Request: SentRequest{FriendRequest: open, To: to}}, nil
+	}
+	if err := tx.DeleteRequest(ctx, open.ID); err != nil {
+		return SendResult{}, err
+	}
+	if err := tx.CreateFriendship(ctx, formed); err != nil {
+		return SendResult{}, err
+	}
+	return SendResult{Outcome: SendCrossed, Friendship: FormedFriendship{Friendship: formed, User: to}}, nil
 }
 
 // FormedFriendship is an Amistad as one of its Usuarios sees it, with who the

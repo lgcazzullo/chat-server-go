@@ -62,7 +62,14 @@ func (h handlers) sendRequest(c *gin.Context) {
 		writeError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, toSentRequestJSON(sent))
+	switch sent.Outcome {
+	case app.SendCreated:
+		c.JSON(http.StatusCreated, toSentRequestJSON(sent.Request))
+	case app.SendResent:
+		c.JSON(http.StatusOK, toSentRequestJSON(sent.Request))
+	case app.SendCrossed:
+		c.JSON(http.StatusOK, toFriendshipJSON(sent.Friendship))
+	}
 }
 
 type friendshipJSON struct {
@@ -76,10 +83,11 @@ func (h handlers) acceptRequest(c *gin.Context) {
 		writeError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, friendshipJSON{
-		User:  toProfileJSON(formed.User),
-		Since: formed.CreatedAt,
-	})
+	c.JSON(http.StatusOK, toFriendshipJSON(formed))
+}
+
+func toFriendshipJSON(f app.FormedFriendship) friendshipJSON {
+	return friendshipJSON{User: toProfileJSON(f.User), Since: f.CreatedAt}
 }
 
 func (h handlers) rejectRequest(c *gin.Context) {
@@ -124,9 +132,7 @@ func writePage[T, J any](c *gin.Context, page app.Page[T], err error, render fun
 
 func (h handlers) listFriends(c *gin.Context) {
 	page, err := h.svc.ListFriends(c.Request.Context(), httpx.PrincipalOf(c).UserID, c.Query("cursor"))
-	writePage(c, page, err, func(f app.FormedFriendship) friendshipJSON {
-		return friendshipJSON{User: toProfileJSON(f.User), Since: f.CreatedAt}
-	})
+	writePage(c, page, err, toFriendshipJSON)
 }
 
 type receivedRequestJSON struct {

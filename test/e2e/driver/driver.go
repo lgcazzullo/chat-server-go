@@ -408,6 +408,32 @@ func (u *User) SendFriendRequest(to *User) FriendRequest {
 	return r
 }
 
+// ResendFriendRequest sends again to to the Solicitud u already has open
+// with them, failing the test unless the server answers 200 with it, as
+// pending, without creating another.
+func (u *User) ResendFriendRequest(to *User) FriendRequest {
+	u.d.t.Helper()
+	return sendExpecting200[FriendRequest](u, to)
+}
+
+// RequestBack sends a Solicitud to to, who already has one open with u,
+// failing the test unless it forms the Amistad (Solicitud cruzada).
+func (u *User) RequestBack(to *User) Friendship {
+	u.d.t.Helper()
+	return sendExpecting200[Friendship](u, to)
+}
+
+// sendExpecting200 sends a Solicitud from u to to, requires 200 and decodes
+// the body as T: what the pair already had open decides which T it is.
+func sendExpecting200[T any](u *User, to *User) T {
+	u.d.t.Helper()
+	res := u.d.API.SendFriendRequest(u.Session.AccessToken, to.Me().ID)
+	res.ExpectStatus(http.StatusOK)
+	var out T
+	decode(u.d.t, res, &out)
+	return out
+}
+
 // SendFriendRequest calls POST /friend-requests for userID with accessToken as Bearer.
 func (a API) SendFriendRequest(accessToken, userID string) *e2e.Response {
 	a.t.Helper()

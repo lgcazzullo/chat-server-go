@@ -39,6 +39,33 @@ func (q *Queries) FindFriendRequest(ctx context.Context, id pgtype.UUID) (Friend
 	return i, err
 }
 
+const findOpenFriendRequestInPair = `-- name: FindOpenFriendRequestInPair :one
+SELECT id, sender_id, recipient_id, status, created_at
+FROM friend_requests
+WHERE least(sender_id, recipient_id) = $1::uuid
+  AND greatest(sender_id, recipient_id) = $2::uuid
+`
+
+type FindOpenFriendRequestInPairParams struct {
+	UserA pgtype.UUID
+	UserB pgtype.UUID
+}
+
+// The pair's open Solicitud, in either direction; the UNIQUE index on the
+// canonical pair allows at most one. user_a < user_b.
+func (q *Queries) FindOpenFriendRequestInPair(ctx context.Context, arg FindOpenFriendRequestInPairParams) (FriendRequest, error) {
+	row := q.db.QueryRow(ctx, findOpenFriendRequestInPair, arg.UserA, arg.UserB)
+	var i FriendRequest
+	err := row.Scan(
+		&i.ID,
+		&i.SenderID,
+		&i.RecipientID,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const friendshipExists = `-- name: FriendshipExists :one
 SELECT EXISTS (SELECT 1 FROM friendships WHERE user_a = $1 AND user_b = $2)
 `
